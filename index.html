@@ -337,7 +337,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v28';
+const VERSAO = 'v30';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1017,7 +1017,8 @@ function renderEscala(){
   if (st === 'enviada' && podeAprovar()) acts.push(`<button class="btn ok" id="bAprovar">Aprovar</button><button class="btn danger" id="bDevolver">Devolver</button>`);
   if (['enviada', 'aprovada'].includes(st) && podeMontar(DEP)) acts.push(`<button class="btn sec" id="bReabrir">Reabrir para editar</button>`);
   h += `<div class="toolbar"><span class="hint grow" id="salvoInfo"></span>${acts.join('')}
-    <button class="btn sec" id="bImagem">Imagem (WhatsApp)</button><button class="btn sec" id="bImprimir">Imprimir / PDF</button><button class="btn sec" id="bExcel">Excel</button></div>`;
+    <button class="btn sec" id="bImagem">Imagem (WhatsApp)</button><button class="btn sec" id="bImprimir">Imprimir / PDF</button><button class="btn sec" id="bExcel">Excel</button></div>
+    <div class="toolbar" style="margin-top:6px;padding-top:8px;border-top:1px dashed var(--line,#ccc)"><span class="hint grow">Para a equipe, use os botões acima (só a grade). Uso interno, com legenda e contagem de folgas:</span><button class="btn sec" id="bCompleta">Imprimir escala completa</button></div>`;
 
   // Paleta: horário da pessoa, outros horários (escritos como na planilha) e os códigos da equipe
   if (ed && V.funcs.length) {
@@ -1080,7 +1081,7 @@ function ligarEscala(){
   on('mPrev', () => irMes(-1)); on('mNext', () => irMes(1));
   document.querySelectorAll('.navmini [data-ir]').forEach(b => b.onclick = () => irMes(+b.dataset.ir));
   on('bEnviar', enviar); on('bAprovar', () => acao('aprovar')); on('bDevolver', devolver); on('bReabrir', reabrir);
-  on('bImprimir', () => imprimir(montarImpressao)); on('bImagem', () => imagem()); on('bExcel', baixarExcel); on('bRepetir', repetirSemana); on('bLimpar', limpar);
+  on('bImprimir', () => imprimir(montarImpressao)); on('bCompleta', () => imprimir(montarExport)); on('bImagem', () => imagem(() => montarImpressao(false))); on('bExcel', baixarExcel); on('bRepetir', repetirSemana); on('bLimpar', limpar);
   const pal = $('#paleta');
   if (pal) pal.onclick = e => { const b = e.target.closest('.pc'); if (!b) return; PINCEL = b.dataset.k; store.set('pincel', PINCEL); pal.querySelectorAll('.pc').forEach(x => x.classList.toggle('on', x === b)); };
   const g = $('#grade');
@@ -1280,7 +1281,7 @@ function montarExport(){
   const st = E.escala ? E.escala.status : 'nova';
   V = validar();
   const dias = V.dias;
-  let h = `<h2 class="mes">${esc(nomePer(MES).toUpperCase())}</h2><div style="font-size:14px;font-weight:600;margin-bottom:4px">${datasPer(MES)}</div><h2>Escala de trabalho · ${esc(nomePredio())} · ${esc(DEPTOS[DEP])}</h2>
+  let h = `<h2 class="mes">${esc(nomePer(MES).toUpperCase())}</h2><div style="font-size:14px;font-weight:600;margin-bottom:4px">${datasPer(MES)}</div><h2>Escala completa (uso interno) · ${esc(nomePredio())} · ${esc(DEPTOS[DEP])}</h2>
     <div class="sub">${st === 'aprovada' ? `Aprovada por ${esc(E.escala.aprovada_por)} em ${quando(E.escala.aprovada_em)}` : `<span class="marca">${st === 'enviada' ? 'AGUARDANDO APROVAÇÃO' : 'RASCUNHO · NÃO APROVADA'}</span>`}</div>
     <div style="font-size:13px;font-weight:600;margin:0 0 6px">${esc(folgasPrevistas().texto)}</div>
     ${tabelaEscala({ ed: false, marcas: false })}
@@ -1290,12 +1291,13 @@ function montarExport(){
 }
 // Impressão para o mural (Gustavo, 30/11/2026): só a grade, sem legenda, sem as colunas de contagem de folgas e sem assinaturas,
 // no maior tamanho que cabe numa folha A4 deitada (para não gerar comparação de folgas na equipe)
-function montarImpressao(){
+function montarImpressao(ajustar = true){
   const st = E.escala ? E.escala.status : 'nova';
   V = validar();
   $('#exportar').innerHTML = `<div class="imp"><div class="imp-tit"><b>${esc(DEPTOS[DEP].toUpperCase())} · ${esc(nomePer(MES).toUpperCase())}</b> <span>${datasPer(MES)}</span>${st === 'aprovada' ? '' : ` <span class="marca">${st === 'enviada' ? 'AGUARDANDO APROVAÇÃO' : 'RASCUNHO · NÃO APROVADA'}</span>`}</div>${tabelaEscala({ ed: false, marcas: false })}</div>`;
   $('#exportar').querySelectorAll('.res').forEach(c => c.remove());
   // Escala para ocupar a página: A4 deitada com 6 mm de margem ≈ 1077 × 748 px (96 dpi)
+  if (!ajustar) return;   // imagem: tamanho natural (o html2canvas já gera em 2x)
   const imp = $('#exportar .imp'), w = imp.scrollWidth, hgt = imp.scrollHeight;
   imp.style.zoom = Math.min(1077 / w, 748 / hgt, 2.5).toFixed(3);
 }
