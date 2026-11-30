@@ -338,7 +338,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v31';
+const VERSAO = 'v32';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -807,6 +807,23 @@ function validar(){
       if (n < minimo) { faltas.push(`${ddmm(d)} (${n})`); (diaCob[d] = diaCob[d] || []).push(`${sigla}: ${n} de ${minimo}`); }
     }
     if (faltas.length) add('a', null, `Turno ${sigla} abaixo do mínimo de ${minimo} pessoa${minimo > 1 ? 's' : ''} em ${faltas.length} dia${faltas.length > 1 ? 's' : ''}: ${faltas.slice(0, 8).join(', ')}${faltas.length > 8 ? '…' : ''}`);
+  }
+
+  // Mesmo cargo com quantidade de folgas diferente no período (Gustavo, 30/11/2026) — só alerta.
+  // Conta todos os dias de folga (X, FC, FP, XX, BH; X no feriado entra). Fica de fora quem tem férias, atestado, falta ou NA no período.
+  const porCargo = {};
+  for (const f of funcs) {
+    if (f.sem_regras || !f.ativo) continue;
+    const cs = dias.map(d => (GRADE[f.id] || {})[d] || '');
+    if (cs.some(c => ['FE', 'AT', 'F', 'NA'].includes(c))) continue;
+    const n = cs.filter(c => ['X', 'FC', 'FP', 'XX', 'BH'].includes(c)).length;
+    const cargo = (f.cargo || '').trim() || 'Sem cargo';
+    (porCargo[cargo] = porCargo[cargo] || []).push({ f, n });
+  }
+  for (const [cargo, l] of Object.entries(porCargo)) {
+    if (l.length < 2 || l.every(x => x.n === l[0].n)) continue;
+    const ord = [...l].sort((a, b) => b.n - a.n || a.f.nome.localeCompare(b.f.nome, 'pt-BR'));
+    add('a', null, `${cargo}: folgas diferentes no período — ${ord.map(x => `${x.f.nome} ${x.n}`).join(', ')} (conta X, FC, FP, XX e BH; fora quem tem férias ou atestado)`);
   }
 
   // Recepção: todo dia precisa ter alguém de manhã e alguém à tarde (Gustavo, 30/11/2026) — bloqueia
@@ -1653,6 +1670,7 @@ function renderRegras(){
     ${R('Período da escala: 16 a 15', 'b', 'Cada escala vai do dia 16 ao dia 15 do mês seguinte. Na transição, para a equipe se acostumar: dezembro inteiro (01 a 31/12/2026), janeiro inteiro (01 a 31/01/2027) e fevereiro até o dia 15 (01 a 15/02/2027); os períodos 16 a 15 começam em 16/02/2027. O app confere a continuidade com a escala anterior (semanas, dias seguidos, 11h e domingos).', 'Premissas JFL 5x2, item 07')}
     ${R('Duas folgas regulares por semana (5x2)', 'b', 'A partir de 16/12/2026, no mínimo 2 folgas regulares (X ou FP) em cada semana, seguidas ou alternadas. Antes disso, 1. Férias, atestado, falta e NA reduzem o que falta naquela semana. <b>Feriado, FC, BH e XX não substituem</b> a folga da semana: o feriado sempre dá uma folga a mais (folga no próprio feriado ou FC em outro dia da escala).', 'EC 141/2026; Premissas JFL 5x2, itens 02 e 05')}
     ${R('Dias seguidos de trabalho', 'b', 'Ideal: até 5. 6 dias seguidos só excepcionalmente, na virada da semana (alerta). 7 ou mais: não permitido (bloqueia), inclusive na virada de uma escala para a outra.', 'Premissas JFL 5x2, item 03; CLT art. 67')}
+    ${R('Folgas iguais no mesmo cargo', 'a', 'Pessoas do mesmo departamento e do mesmo cargo devem ter a mesma quantidade de folgas no período (X, FC, FP, XX e BH somados). Quem tem férias, atestado, falta ou NA no período fica de fora da comparação.', 'Decisão da gerência (Gustavo, 30/11/2026); Premissas JFL 5x2, item 06')}
     ${R('Recepção: manhã e tarde cobertas', 'b', 'Na Recepção, todos os dias precisam ter pelo menos uma pessoa num turno de manhã e uma num turno de tarde (intermediário não conta para nenhum dos dois).', 'Decisão da gerência (Gustavo, 30/11/2026)')}
     ${R('Feriado trabalhado', 'a', 'Quem trabalha no feriado precisa de uma folga compensatória (FC) no período, à parte das 2 folgas da semana.', 'Premissas JFL 5x2, item 05; Convenção Coletiva')}
     ${R('Equalização das folgas', 'a', 'Referência de folgas regulares no período: quantidade de sábados + domingos. A coluna "Folgas" fica verde quando bate, amarela quando falta e cinza quando passa; diferenças precisam de justificativa.', 'Premissas JFL 5x2, item 06')}
