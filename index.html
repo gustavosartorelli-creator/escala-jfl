@@ -288,6 +288,8 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 #exportar .grade tfoot td,#exportar .grade tfoot th{background:#f4f4f4}
 #exportar .marca{color:#B3261E;font-weight:700;letter-spacing:.1em}
 #exportar .ass{display:flex;gap:40px;margin-top:28px}
+#exportar .imp{width:max-content}
+#exportar .imp-tit{font-size:14px;margin:0 0 4px;display:flex;gap:10px;align-items:baseline}
 #exportar .ass div{border-top:1px solid #333;padding-top:4px;min-width:240px;font-size:12px}
 @media print{
   body{background:#fff}
@@ -295,7 +297,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
   #exportar{position:static;left:0;padding:0}
   /* imprime as cores (verde-claro, fim de semana, feriado, férias...) em vez de preto e branco */
   html,body,#exportar,#exportar *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}
-  @page{size:A4 landscape;margin:10mm}
+  @page{size:A4 landscape;margin:6mm}
 }
 </style>
 </head>
@@ -335,7 +337,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v27';
+const VERSAO = 'v28';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1078,7 +1080,7 @@ function ligarEscala(){
   on('mPrev', () => irMes(-1)); on('mNext', () => irMes(1));
   document.querySelectorAll('.navmini [data-ir]').forEach(b => b.onclick = () => irMes(+b.dataset.ir));
   on('bEnviar', enviar); on('bAprovar', () => acao('aprovar')); on('bDevolver', devolver); on('bReabrir', reabrir);
-  on('bImprimir', () => imprimir()); on('bImagem', () => imagem()); on('bExcel', baixarExcel); on('bRepetir', repetirSemana); on('bLimpar', limpar);
+  on('bImprimir', () => imprimir(montarImpressao)); on('bImagem', () => imagem()); on('bExcel', baixarExcel); on('bRepetir', repetirSemana); on('bLimpar', limpar);
   const pal = $('#paleta');
   if (pal) pal.onclick = e => { const b = e.target.closest('.pc'); if (!b) return; PINCEL = b.dataset.k; store.set('pincel', PINCEL); pal.querySelectorAll('.pc').forEach(x => x.classList.toggle('on', x === b)); };
   const g = $('#grade');
@@ -1285,6 +1287,17 @@ function montarExport(){
     <div style="margin-top:10px;font-size:12px">Legenda: ${celulaEstilo(DEP) === 'vazio' ? 'em branco = trabalha no horário da pessoa' : 'horário = trabalho (verde-claro = horário da pessoa)'} · ${Object.entries(OUTROS).filter(([k]) => k !== 'NA').map(([k, o]) => `<b>${k}</b> = ${o.nome.toLowerCase()}`).join(' · ')} · fundo cinza-azulado = fim de semana${dias.some(d => FERIADOS[d]) ? ` · fundo pêssego = feriado (${dias.filter(d => FERIADOS[d]).map(d => `${ddmm(d)} ${esc(FERIADOS[d])}`).join(', ')})` : ''}</div>
     <div class="ass"><div>Montada por ${esc((E.escala && (E.escala.enviada_por || E.escala.salvo_por)) || '')}</div><div>Aprovada por ${esc((E.escala && E.escala.aprovada_por) || '')}</div></div>`;
   $('#exportar').innerHTML = h;
+}
+// Impressão para o mural (Gustavo, 30/11/2026): só a grade, sem legenda, sem as colunas de contagem de folgas e sem assinaturas,
+// no maior tamanho que cabe numa folha A4 deitada (para não gerar comparação de folgas na equipe)
+function montarImpressao(){
+  const st = E.escala ? E.escala.status : 'nova';
+  V = validar();
+  $('#exportar').innerHTML = `<div class="imp"><div class="imp-tit"><b>${esc(DEPTOS[DEP].toUpperCase())} · ${esc(nomePer(MES).toUpperCase())}</b> <span>${datasPer(MES)}</span>${st === 'aprovada' ? '' : ` <span class="marca">${st === 'enviada' ? 'AGUARDANDO APROVAÇÃO' : 'RASCUNHO · NÃO APROVADA'}</span>`}</div>${tabelaEscala({ ed: false, marcas: false })}</div>`;
+  $('#exportar').querySelectorAll('.res').forEach(c => c.remove());
+  // Escala para ocupar a página: A4 deitada com 6 mm de margem ≈ 1077 × 748 px (96 dpi)
+  const imp = $('#exportar .imp'), w = imp.scrollWidth, hgt = imp.scrollHeight;
+  imp.style.zoom = Math.min(1077 / w, 748 / hgt, 2.5).toFixed(3);
 }
 // Impressão e imagem sempre com as cores claras (o papel é branco)
 let temaAntesDeImprimir = null;
