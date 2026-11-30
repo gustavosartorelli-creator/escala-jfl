@@ -335,7 +335,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v26';
+const VERSAO = 'v27';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -806,6 +806,16 @@ function validar(){
     if (faltas.length) add('a', null, `Turno ${sigla} abaixo do mínimo de ${minimo} pessoa${minimo > 1 ? 's' : ''} em ${faltas.length} dia${faltas.length > 1 ? 's' : ''}: ${faltas.slice(0, 8).join(', ')}${faltas.length > 8 ? '…' : ''}`);
   }
 
+  // Recepção: todo dia precisa ter alguém de manhã e alguém à tarde (Gustavo, 30/11/2026) — bloqueia
+  if (DEP === 'recepcao') {
+    for (const [i, nomeP] of [[0, 'manhã'], [2, 'tarde']]) {
+      const sem = dias.filter(d => !funcs.some(f => { const c = (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && periodoDe(t, d) === i; }));
+      if (!sem.length) continue;
+      sem.forEach(d => (diaCob[d] = diaCob[d] || []).push(`ninguém de ${nomeP}`));
+      add('b', null, `Ninguém de ${nomeP} na recepção em ${periodos(sem)}`);
+    }
+  }
+
   return { cel, lista, totais, diaCob, funcs, dias,
     bloqueios: lista.filter(x => x.n === 'b').length, alertas: lista.filter(x => x.n === 'a').length };
 }
@@ -888,6 +898,12 @@ const SECOES = ['LÍDER', 'RECEPÇÃO', 'CAMAREIRA', 'ROUPARIA', 'ROUPARIA / SUP
 const ordemSecao = s => { const i = SECOES.indexOf(s); return i < 0 ? 50 : i; };
 const SEM_PLAN = ['D', 'SE', 'T', 'Q', 'Q', 'SEX', 'S'];
 const PERIODOS = [['Manhã', 0, 600], ['Inter', 600, 780], ['Tarde', 780, 1440]]; // até 9h59, 10h–12h59, a partir de 13h
+// Período do turno: pelo nome (Manhã / Inter / Tarde), senão pela hora de entrada (até 9h59, 10h–12h59, a partir de 13h)
+function periodoDe(t, d){
+  const nm = semAcento(t.nome || '');
+  if (/manh/.test(nm)) return 0; if (/inter/.test(nm)) return 1; if (/tarde|noit/.test(nm)) return 2;
+  const ini = jornada(t, d).ini % 1440; return PERIODOS.findIndex(p => ini >= p[1] && ini < p[2]);
+}
 
 // Folgas previstas no mês: para cada domingo do mês, as folgas da semana (1 na 6x1, 2 na 5x2),
 // mais os feriados que não caem no domingo (o domingo já é folga)
@@ -951,12 +967,6 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
     }
   }
   // Rodapé como o da planilha: quantos por período e no dia
-  // Período do turno: pelo nome (Manhã / Inter / Tarde), senão pela hora de entrada (até 9h59, 10h–12h59, a partir de 13h)
-  const periodoDe = (t, d) => {
-    const nm = semAcento(t.nome || '');
-    if (/manh/.test(nm)) return 0; if (/inter/.test(nm)) return 1; if (/tarde|noit/.test(nm)) return 2;
-    const ini = jornada(t, d).ini % 1440; return PERIODOS.findIndex(p => ini >= p[1] && ini < p[2]);
-  };
   const temPer = PERIODOS.map((p, i) => versoesDoDep(DEP, MES, fimPer(MES)).some(t => periodoDe(t, t.desde || MES) === i));
   const linhas = PERIODOS.map((p, i) => [p[0], i]).filter((_, i) => temPer[i]).concat([['Total no dia', -1]]);
   h += `</tbody><tfoot>`;
@@ -1622,6 +1632,7 @@ function renderRegras(){
     ${R('Período da escala: 16 a 15', 'b', 'Cada escala vai do dia 16 ao dia 15 do mês seguinte. Na transição, para a equipe se acostumar: dezembro inteiro (01 a 31/12/2026), janeiro inteiro (01 a 31/01/2027) e fevereiro até o dia 15 (01 a 15/02/2027); os períodos 16 a 15 começam em 16/02/2027. O app confere a continuidade com a escala anterior (semanas, dias seguidos, 11h e domingos).', 'Premissas JFL 5x2, item 07')}
     ${R('Duas folgas regulares por semana (5x2)', 'b', 'A partir de 16/12/2026, no mínimo 2 folgas regulares (X ou FP) em cada semana, seguidas ou alternadas. Antes disso, 1. Férias, atestado, falta e NA reduzem o que falta naquela semana. <b>Feriado, FC, BH e XX não substituem</b> a folga da semana: o feriado sempre dá uma folga a mais (folga no próprio feriado ou FC em outro dia da escala).', 'EC 141/2026; Premissas JFL 5x2, itens 02 e 05')}
     ${R('Dias seguidos de trabalho', 'b', 'Ideal: até 5. 6 dias seguidos só excepcionalmente, na virada da semana (alerta). 7 ou mais: não permitido (bloqueia), inclusive na virada de uma escala para a outra.', 'Premissas JFL 5x2, item 03; CLT art. 67')}
+    ${R('Recepção: manhã e tarde cobertas', 'b', 'Na Recepção, todos os dias precisam ter pelo menos uma pessoa num turno de manhã e uma num turno de tarde (intermediário não conta para nenhum dos dois).', 'Decisão da gerência (Gustavo, 30/11/2026)')}
     ${R('Feriado trabalhado', 'a', 'Quem trabalha no feriado precisa de uma folga compensatória (FC) no período, à parte das 2 folgas da semana.', 'Premissas JFL 5x2, item 05; Convenção Coletiva')}
     ${R('Equalização das folgas', 'a', 'Referência de folgas regulares no período: quantidade de sábados + domingos. A coluna "Folgas" fica verde quando bate, amarela quando falta e cinza quando passa; diferenças precisam de justificativa.', 'Premissas JFL 5x2, item 06')}
     ${R('11h de descanso entre jornadas', 'b', 'Entre a saída de um dia e a entrada do dia seguinte. Ex.: Tarde (sai 22:00) seguida de Manhã (entra 07:00) dá só 9h: bloqueado.', 'CLT art. 66')}
