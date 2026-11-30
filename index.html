@@ -335,7 +335,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v25';
+const VERSAO = 'v26';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -701,7 +701,8 @@ function validar(){
       const min = xs.reduce((a, x) => a + (x.tipo === 'trab' ? x.trab : 0), 0);
       // Folgas regulares da semana: X e FP. Férias, atestado, falta e "não se aplica" reduzem o que falta; FC, BH e XX não contam.
       const folgas = xs.filter(x => x.tipo === 'folga').length;
-      const desconhecidos = xs.filter(x => ['?', 'vazio', 'x', 'ausencia', 'feriado'].includes(x.tipo)).length;
+      // O feriado não reduz: folgar no feriado é descanso à parte, e a semana continua precisando das 2 folgas regulares (Gustavo/Rafaela, 30/11/2026)
+      const desconhecidos = xs.filter(x => ['?', 'vazio', 'x', 'ausencia'].includes(x.tipo)).length;
       const per = `Semana ${ddmm(ds[0])} a ${ddmm(ds[6])}`;
       if (min > r.horas * 60) {
         // Antes de 16/12/2026 (regra antiga) passar do limite vira hora extra: alerta. Na regra nova, bloqueia.
@@ -712,7 +713,8 @@ function validar(){
       const precisa = Math.max(0, r.folgas - desconhecidos);
       if (folgas < precisa) {
         const extras = xs.filter(x => x.tipo === 'extra').map(x => x.c);
-        const msg = `${per}: ${folgas} folga${folgas === 1 ? '' : 's'} regular${folgas === 1 ? '' : 'es'} (X); o mínimo é ${r.folgas} por semana${extras.length ? ` — ${extras.join(', ')} não substitui a folga da semana` : ''}`;
+        const fer = ds.filter((d, i) => xs[i].tipo === 'feriado');
+        const msg = `${per}: ${folgas} folga${folgas === 1 ? '' : 's'} regular${folgas === 1 ? '' : 'es'} (X); o mínimo é ${r.folgas} por semana${extras.length ? ` — ${extras.join(', ')} não substitui a folga da semana` : ''}${fer.length ? ` (a folga do feriado ${fer.map(ddmm).join(', ')} é à parte)` : ''}`;
         add('b', f, msg); ds.forEach((d, i) => xs[i].tipo === 'trab' && marca(f.id, d, 'b', msg));
       }
     }
@@ -1618,7 +1620,7 @@ function renderRegras(){
   <div class="regras">
     ${R('Carga semanal', 'b', 'Até a semana de 13 a 19/12/2026: 44h (acima disso aparece só alerta de hora extra). A partir de 20/12/2026: <b>42h</b>, bloqueia. A partir de 19/12/2027: <b>40h</b>. <b>A semana vai de domingo a sábado</b>, como as equipes contam. A semana em que a lei muda (13 a 19/12/2026, mudança na quarta) é de transição: ainda segue a regra antiga, e o app mostra um alerta para lembrar. Turnos com versão por data usam o horário de cada dia (ex.: 07–16 até 15/12 e 07–16:24 a partir de 16/12).', 'Emenda Constitucional 141/2026')}
     ${R('Período da escala: 16 a 15', 'b', 'Cada escala vai do dia 16 ao dia 15 do mês seguinte. Na transição, para a equipe se acostumar: dezembro inteiro (01 a 31/12/2026), janeiro inteiro (01 a 31/01/2027) e fevereiro até o dia 15 (01 a 15/02/2027); os períodos 16 a 15 começam em 16/02/2027. O app confere a continuidade com a escala anterior (semanas, dias seguidos, 11h e domingos).', 'Premissas JFL 5x2, item 07')}
-    ${R('Duas folgas regulares por semana (5x2)', 'b', 'A partir de 16/12/2026, no mínimo 2 folgas regulares (X ou FP) em cada semana, seguidas ou alternadas. Antes disso, 1. Férias, atestado, falta e NA reduzem o que falta naquela semana. <b>FC, BH e XX não substituem</b> a folga da semana.', 'EC 141/2026; Premissas JFL 5x2, itens 02 e 05')}
+    ${R('Duas folgas regulares por semana (5x2)', 'b', 'A partir de 16/12/2026, no mínimo 2 folgas regulares (X ou FP) em cada semana, seguidas ou alternadas. Antes disso, 1. Férias, atestado, falta e NA reduzem o que falta naquela semana. <b>Feriado, FC, BH e XX não substituem</b> a folga da semana: o feriado sempre dá uma folga a mais (folga no próprio feriado ou FC em outro dia da escala).', 'EC 141/2026; Premissas JFL 5x2, itens 02 e 05')}
     ${R('Dias seguidos de trabalho', 'b', 'Ideal: até 5. 6 dias seguidos só excepcionalmente, na virada da semana (alerta). 7 ou mais: não permitido (bloqueia), inclusive na virada de uma escala para a outra.', 'Premissas JFL 5x2, item 03; CLT art. 67')}
     ${R('Feriado trabalhado', 'a', 'Quem trabalha no feriado precisa de uma folga compensatória (FC) no período, à parte das 2 folgas da semana.', 'Premissas JFL 5x2, item 05; Convenção Coletiva')}
     ${R('Equalização das folgas', 'a', 'Referência de folgas regulares no período: quantidade de sábados + domingos. A coluna "Folgas" fica verde quando bate, amarela quando falta e cinza quando passa; diferenças precisam de justificativa.', 'Premissas JFL 5x2, item 06')}
