@@ -274,6 +274,12 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--toast);color:#fff;padding:11px 18px;border-radius:var(--r);font-size:14px;z-index:40;max-width:90vw}
 #toast.err{background:var(--bad)}
 
+/* Headcount (só na tela) */
+.headcount{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:8px 0 4px;font-size:13px;color:var(--ink)}
+.headcount span{padding:2px 8px;border:1px solid var(--line);border-radius:999px}
+.headcount span.tot{border-color:var(--ink)}
+.grade tr.secao .hc{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--ink);color:var(--bg,#fff);font-size:11px;font-weight:700;letter-spacing:0}
+
 /* Exportação (imagem e impressão) */
 #exportar{position:fixed;left:-10000px;top:0;background:#fff;color:#111;padding:24px;font:13px/1.35 var(--sans)}
 #exportar h2{margin:0;font:400 24px var(--serif)}
@@ -289,6 +295,10 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 #exportar .marca{color:#B3261E;font-weight:700;letter-spacing:.1em}
 #exportar .ass{display:flex;gap:40px;margin-top:28px}
 #exportar .imp{width:max-content}
+#exportar .compacta th,#exportar .compacta td{padding:2px 2px;min-width:19px}
+#exportar .compacta td.c{height:20px}
+#exportar .compacta .grade th.res{font-size:10px;line-height:1.1}
+#exportar .compacta .ass{margin-top:12px}
 #exportar .imp-leg{margin-top:6px;font-size:12px;width:0;min-width:100%;white-space:normal}  /* quebra na largura da grade, sem alargar a página */
 #exportar .imp-tit{font-size:14px;margin:0 0 4px;display:flex;gap:10px;align-items:baseline}
 #exportar .ass div{border-top:1px solid #333;padding-top:4px;min-width:240px;font-size:12px}
@@ -338,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v33';
+const VERSAO = 'v34';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -963,7 +973,8 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   secoes.sort((a, b) => (ordemSecao(a.nome) - ordemSecao(b.nome)) || (Math.min(...a.fs.map(f => f.ordem)) - Math.min(...b.fs.map(f => f.ordem))));
   for (const s of secoes) {
     // Linha da seção repete os dias (como a planilha), para não ter de subir até o topo
-    h += `<tr class="secao"><th class="nome">${esc(s.nome)}</th><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}${dias.map(d => {
+    const hc = marcas ? ` <span class="hc" title="Headcount: pessoas ativas nesta seção">${s.fs.filter(f => f.ativo).length}</span>` : '';   // só na tela
+    h += `<tr class="secao"><th class="nome">${esc(s.nome)}${hc}</th><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}${dias.map(d => {
       const w = dow(d);
       return `<td class="dia ${[0, 6].includes(w) ? 'fds' : ''} ${w === 0 ? 'seg' : ''} ${FERIADOS[d] ? 'fer' : ''}">${SEM_PLAN[w]}<b>${+d.slice(8)}</b></td>`;
     }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
@@ -1065,6 +1076,10 @@ function renderEscala(){
   h += navMini('cima');
   h += `<div class="wrap" id="wrap">${tabelaEscala({ ed, marcas: true })}</div>`;
   h += navMini('baixo');
+  // Headcount por cargo (só na tela; Gustavo, 01/12/2026)
+  const porCargoHC = {};
+  for (const f of V.funcs.filter(f => f.ativo)) { const c = (f.cargo || '').trim() || 'Sem cargo'; porCargoHC[c] = (porCargoHC[c] || 0) + 1; }
+  h += `<div class="headcount"><b>Headcount</b>${Object.entries(porCargoHC).map(([c, n]) => `<span>${esc(c)} <b>${n}</b></span>`).join('')}<span class="tot">Total <b>${V.funcs.filter(f => f.ativo).length}</b></span></div>`;
 
   // Legenda, como a da planilha
   const fers = V.dias.filter(d => FERIADOS[d]);
@@ -1301,13 +1316,20 @@ function montarExport(){
   const st = E.escala ? E.escala.status : 'nova';
   V = validar();
   const dias = V.dias;
-  let h = `<h2 class="mes">${esc(nomePer(MES).toUpperCase())}</h2><div style="font-size:14px;font-weight:600;margin-bottom:4px">${datasPer(MES)}</div><h2>Escala completa (uso interno) · ${esc(nomePredio())} · ${esc(DEPTOS[DEP])}</h2>
-    <div class="sub">${st === 'aprovada' ? `Aprovada por ${esc(E.escala.aprovada_por)} em ${quando(E.escala.aprovada_em)}` : `<span class="marca">${st === 'enviada' ? 'AGUARDANDO APROVAÇÃO' : 'RASCUNHO · NÃO APROVADA'}</span>`}</div>
-    <div style="font-size:13px;font-weight:600;margin:0 0 6px">${esc(folgasPrevistas().texto)}</div>
+  // Compacta e ajustada a uma folha A4 deitada (Gustavo, 01/12/2026: "encaixar em uma folha tudo de forma legível")
+  const h = `<div class="imp compacta"><div class="imp-tit"><b>${esc(DEPTOS[DEP].toUpperCase())} · ${esc(nomePer(MES).toUpperCase())}</b> <span>${datasPer(MES)} · ${esc(nomePredio())} · Escala completa (uso interno)</span>
+      ${st === 'aprovada' ? `<span>Aprovada por ${esc(E.escala.aprovada_por)} em ${quando(E.escala.aprovada_em)}</span>` : `<span class="marca">${st === 'enviada' ? 'AGUARDANDO APROVAÇÃO' : 'RASCUNHO · NÃO APROVADA'}</span>`}</div>
+    <div class="imp-leg" style="margin:0 0 4px">${esc(folgasPrevistas().texto)}</div>
     ${tabelaEscala({ ed: false, marcas: false })}
-    <div style="margin-top:10px;font-size:12px">${legendaCodigos()}</div>
-    <div class="ass"><div>Montada por ${esc(responsavelDep(DEP) || (E.escala && (E.escala.enviada_por || E.escala.salvo_por)) || '')}</div><div>Aprovada por ${esc((E.escala && E.escala.aprovada_por) || '')}</div></div>`;
+    <div class="imp-leg">${legendaCodigos()}</div>
+    <div class="ass"><div>Montada por ${esc(responsavelDep(DEP) || (E.escala && (E.escala.enviada_por || E.escala.salvo_por)) || '')}</div><div>Aprovada por ${esc((E.escala && E.escala.aprovada_por) || '')}</div></div></div>`;
   $('#exportar').innerHTML = h;
+  ajustarFolha($('#exportar .imp'));
+}
+// Zoom para a página caber numa folha A4 deitada com 6 mm de margem ≈ 1077 × 748 px (96 dpi)
+function ajustarFolha(el){
+  el.style.zoom = '';
+  el.style.zoom = Math.min(1077 / el.scrollWidth, 748 / el.scrollHeight, 2.5).toFixed(3);
 }
 // Impressão para o mural (Gustavo, 30/11/2026): só a grade, sem legenda, sem as colunas de contagem de folgas e sem assinaturas,
 // no maior tamanho que cabe numa folha A4 deitada (para não gerar comparação de folgas na equipe)
@@ -1323,8 +1345,7 @@ function montarImpressao(ajustar = true){
   $('#exportar').querySelectorAll('.res').forEach(c => c.remove());
   // Escala para ocupar a página: A4 deitada com 6 mm de margem ≈ 1077 × 748 px (96 dpi)
   if (!ajustar) return;   // imagem: tamanho natural (o html2canvas já gera em 2x)
-  const imp = $('#exportar .imp'), w = imp.scrollWidth, hgt = imp.scrollHeight;
-  imp.style.zoom = Math.min(1077 / w, 748 / hgt, 2.5).toFixed(3);
+  ajustarFolha($('#exportar .imp'));
 }
 // Impressão e imagem sempre com as cores claras (o papel é branco)
 let temaAntesDeImprimir = null;
