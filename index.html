@@ -348,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v35';
+const VERSAO = 'v36';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -369,6 +369,7 @@ const OUTROS = {
   BH: { nome: 'Banco de horas', cls: 'kF' },
   FE: { nome: 'Férias', cls: 'kFE' },
   AT: { nome: 'Atestado', cls: 'kAF' },
+  AF: { nome: 'Afastamento', cls: 'kAF' },
   F:  { nome: 'Falta', cls: 'kFA' },
   NA: { nome: 'Não se aplica (antes da admissão / após o desligamento)', cls: 'kX' }
 };
@@ -403,7 +404,7 @@ const REGRA = {
 };
 // Folgas regulares (as 2 da semana) e o que não conta como regular (premissas: compensação de feriado é à parte)
 const FOLGA_REGULAR = ['X', 'FP'];
-const AUSENCIA = ['FE', 'AT', 'F'];          // não trabalha, mas não é folga: não exige as 2 folgas nesses dias
+const AUSENCIA = ['FE', 'AT', 'AF', 'F'];          // não trabalha, mas não é folga: não exige as 2 folgas nesses dias
 const regraEm = iso => LEI.filter(r => r.desde <= iso).pop();
 
 /* ================= Utils ================= */
@@ -825,7 +826,7 @@ function validar(){
   for (const f of funcs) {
     if (f.sem_regras || !f.ativo) continue;
     const cs = dias.map(d => (GRADE[f.id] || {})[d] || '');
-    if (cs.some(c => ['FE', 'AT', 'F', 'NA'].includes(c))) continue;
+    if (cs.some(c => ['FE', 'AT', 'AF', 'F', 'NA'].includes(c))) continue;
     const n = cs.filter(c => ['X', 'FC', 'FP', 'XX', 'BH'].includes(c)).length;
     const cargo = (f.cargo || '').trim() || 'Sem cargo';
     (porCargo[cargo] = porCargo[cargo] || []).push({ f, n });
@@ -993,7 +994,7 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
       }
       // Folgas do mês (X, FC, FP, XX, BH) contra as previstas; quem teve férias, atestado, falta ou admissão no mês fica sem cor
       const folgas = CODIGOS_FOLGA.reduce((a, k) => a + (cont[k] || 0), 0) - xFeriado;
-      const fora = ['FE', 'AT', 'F', 'NA'].some(k => cont[k]);
+      const fora = ['FE', 'AT', 'AF', 'F', 'NA'].some(k => cont[k]);
       const cf = fora ? '' : folgas === prev.total ? 'fok' : folgas < prev.total ? 'fmenos' : 'fmais';
       const tf = fora ? 'Teve férias, atestado, falta ou admissão no mês: o previsto não se aplica' : folgas === prev.total ? 'Bate com o previsto' : folgas < prev.total ? `${prev.total - folgas} a menos que o previsto` : `${folgas - prev.total} a mais que o previsto`;
       h += `<td class="res num">${trab}</td><td class="res num ${cf}" title="${esc(tf)}">${folgas}</td>${usados.map(k => `<td class="res num">${cont[k] || ''}</td>`).join('')}<td class="res num tot-f">${['X', 'FC', 'FP', 'XX', 'BH'].reduce((s, k) => s + (cont[k] || 0), 0)}</td><td class="res num ${ferTrab ? 'fmenos' : ''}" title="${esc(ferTrab ? 'Trabalha em: ' + dias.filter(d => FERIADOS[d] && (GRADE[f.id] || {})[d] && !OUTROS[(GRADE[f.id] || {})[d]]).map(d => ddmm(d) + ' ' + FERIADOS[d]).join(', ') : 'Não trabalha em feriado')}">${ferTrab || ''}</td></tr>`;
