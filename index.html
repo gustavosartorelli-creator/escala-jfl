@@ -330,7 +330,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
     <span class="divider"></span>
     <img class="logo-predio hidden" id="logoPredio" alt="">
     <span class="divider hidden" id="divPredio"></span>
-    <h1><span class="sub" id="hdSub">Escalas</span><br><span id="hdNome"></span></h1>
+    <h1><span class="sub" id="hdSub">Escalas</span><br><span id="hdNome" role="button" tabindex="0" title="Trocar meu PIN" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px"></span></h1>
     <select id="selPredio" aria-label="Prédio"></select>
     <select id="selMes" aria-label="Mês"></select>
     <button class="btn-ghost ico" id="btnTema"></button>
@@ -348,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v36';
+const VERSAO = 'v37';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -498,6 +498,28 @@ async function tryLogin(pin){
     pinBuf = ''; drawPins();
   }
 }
+// Trocar o próprio PIN: tocar no nome, no topo (qualquer papel; Gustavo, 01/12/2026)
+function trocarPin(){
+  const ov = modal(`<h3>Trocar meu PIN</h3>
+    <label class="fld">PIN atual<input id="tpA" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"></label>
+    <label class="fld">Novo PIN (4 números)<input id="tpN" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label>
+    <label class="fld">Repita o novo PIN<input id="tpR" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label>
+    <p class="hint" id="tpMsg"></p>
+    <div class="toolbar"><span class="grow"></span><button class="btn" id="tpOk">Trocar PIN</button></div>`);
+  const q = s => ov.querySelector(s), msg = t => q('#tpMsg').textContent = t;
+  q('#tpA').focus();
+  q('#tpOk').onclick = async () => {
+    const a = q('#tpA').value.trim(), n = q('#tpN').value.trim(), r = q('#tpR').value.trim();
+    if (!/^\d{4}$/.test(n)) return msg('O novo PIN deve ter 4 números.');
+    if (n !== r) return msg('Os dois campos do novo PIN não batem.');
+    q('#tpOk').disabled = true; msg('Trocando…');
+    try {
+      await rpc('esc_trocar_pin', { p_pin: a, p_novo: n });
+      S.pin = n; store.set('sessao', S); ov.remove(); toast('PIN trocado. Use o novo da próxima vez.');
+    } catch (e) { q('#tpOk').disabled = false; msg(/PIN inválido/.test(e.message) ? 'PIN atual incorreto.' : e.message); }
+  };
+}
+$('#hdNome').onclick = trocarPin;
 async function logout(){ await salvarAgora(); store.del('sessao'); S = { pin: null, user: null }; $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 $('#btnSair').onclick = logout;
 
