@@ -338,7 +338,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v32';
+const VERSAO = 'v33';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -841,7 +841,9 @@ function validar(){
 }
 
 const cobertura = dep => (((D.config || {})[dep] || {}).cobertura) || {};
-const fechaDomingo = dep => !!((D.config || {})[dep] || {}).fecha_domingo;
+// Líder responsável pela escala do departamento (esc_config.responsavel): é quem aparece em "Montada por" na impressão
+const responsavelDep = dep => (((D.config || {})[dep] || {}).responsavel) || '';
+const fechaDomingo = dep =>!!((D.config || {})[dep] || {}).fecha_domingo;
 const celulaEstilo = dep => ((D.config || {})[dep] || {}).celula || (dep === 'manutencao' ? 'horario' : 'vazio');
 // Preenchimento automático (salvo na próxima mudança):
 // escala nova: todo dia = horário da pessoa (como a planilha em branco), e X no domingo se o departamento não abre;
@@ -1304,7 +1306,7 @@ function montarExport(){
     <div style="font-size:13px;font-weight:600;margin:0 0 6px">${esc(folgasPrevistas().texto)}</div>
     ${tabelaEscala({ ed: false, marcas: false })}
     <div style="margin-top:10px;font-size:12px">${legendaCodigos()}</div>
-    <div class="ass"><div>Montada por ${esc((E.escala && (E.escala.enviada_por || E.escala.salvo_por)) || '')}</div><div>Aprovada por ${esc((E.escala && E.escala.aprovada_por) || '')}</div></div>`;
+    <div class="ass"><div>Montada por ${esc(responsavelDep(DEP) || (E.escala && (E.escala.enviada_por || E.escala.salvo_por)) || '')}</div><div>Aprovada por ${esc((E.escala && E.escala.aprovada_por) || '')}</div></div>`;
   $('#exportar').innerHTML = h;
 }
 // Impressão para o mural (Gustavo, 30/11/2026): só a grade, sem legenda, sem as colunas de contagem de folgas e sem assinaturas,
