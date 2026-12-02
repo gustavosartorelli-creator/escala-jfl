@@ -348,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v37';
+const VERSAO = 'v38';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -981,7 +981,8 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   const corte = corteDoMes(), dias = V.dias, funcs = V.funcs;
   const usados = Object.keys(OUTROS).filter(k => k === 'X' || funcs.some(f => dias.some(d => (GRADE[f.id] || {})[d] === k)));
   const larg = celulaEstilo(DEP) === 'horario' ? 'larga' : '';
-  let h = `<table class="grade ${larg}" id="grade"><thead><tr><th class="nome">EQUIPE</th><th class="hor">HORÁRIO</th>${corte ? `<th class="hor">APÓS ${ddmm(corte)}</th>` : ''}`;
+  // Horário à esquerda do nome, e o nome colado nos dias (Gustavo, 02/12/2026)
+  let h = `<table class="grade ${larg}" id="grade"><thead><tr><th class="hor">HORÁRIO</th>${corte ? `<th class="hor">APÓS ${ddmm(corte)}</th>` : ''}<th class="nome">EQUIPE</th>`;
   for (const d of dias) {
     const w = dow(d), cov = V.diaCob[d], fer = FERIADOS[d];
     const tit = [fer ? 'Feriado: ' + fer : '', cov ? 'Abaixo do mínimo: ' + cov.join(', ') : ''].filter(Boolean).join('\n');
@@ -997,15 +998,14 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   for (const s of secoes) {
     // Linha da seção repete os dias (como a planilha), para não ter de subir até o topo
     const hc = marcas ? ` <span class="hc" title="Headcount: pessoas ativas nesta seção">${s.fs.filter(f => f.ativo).length}</span>` : '';   // só na tela
-    h += `<tr class="secao"><th class="nome">${esc(s.nome)}${hc}</th><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}${dias.map(d => {
+    h += `<tr class="secao"><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${esc(s.nome)}${hc}</th>${dias.map(d => {
       const w = dow(d);
       return `<td class="dia ${[0, 6].includes(w) ? 'fds' : ''} ${w === 0 ? 'seg' : ''} ${FERIADOS[d] ? 'fer' : ''}">${SEM_PLAN[w]}<b>${+d.slice(8)}</b></td>`;
     }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
     for (const f of s.fs) {
       const hor = horariosPessoa(f, corte), t = V.totais[f.id];
       const avisoSexo = marcas && !f.sem_regras && !f.sexo ?' <span class="sx falta" title="Informe na aba Equipe se é mulher ou homem">sexo?</span>' : '';
-      h += `<tr><th class="nome" title="${esc(`${f.cargo || ''} · ${hm(t.min)} no mês${f.sem_regras ? ' · não CLT' : ''}`)}">${esc(f.nome)}${f.ativo ? '' : ' <span class="tagx">inativo</span>'}${avisoSexo}</th>
-        <td class="hor">${esc(hor[0] || '—')}</td>${corte ? `<td class="hor">${esc(hor[1] || '—')}</td>` : ''}`;
+      h += `<tr><td class="hor">${esc(hor[0] || '—')}</td>${corte ? `<td class="hor">${esc(hor[1] || '—')}</td>` : ''}<th class="nome" title="${esc(`${f.cargo || ''} · ${hm(t.min)} no mês${f.sem_regras ? ' · não CLT' : ''}`)}">${esc(f.nome)}${f.ativo ? '' : ' <span class="tagx">inativo</span>'}${avisoSexo}</th>`;
       const cont = {}; let trab = 0, xFeriado = 0, ferTrab = 0;
       for (const d of dias) {
         const w = dow(d), m = marcas && V.cel[f.id + '|' + d], ci = celInfo(f, d, hor, corte);
@@ -1027,7 +1027,7 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   const linhas = PERIODOS.map((p, i) => [p[0], i]).filter((_, i) => temPer[i]).concat([['Total no dia', -1]]);
   h += `</tbody><tfoot>`;
   for (const [rot, i] of linhas) {
-    h += `<tr><th class="nome">${rot}</th><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}${dias.map(d => {
+    h += `<tr><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${rot}</th>${dias.map(d => {
       const n = funcs.filter(f => { const c = (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
       const fechado = dow(d) === 0 && fechaDomingo(DEP);
       return `<td class="${n || fechado || i >= 0 ? '' : 'zero'} ${[0, 6].includes(dow(d)) ? 'fds' : ''}">${n}</td>`;
@@ -1417,7 +1417,7 @@ async function baixarExcel(){
     };
   }));
   const nDias = V.dias.length, corte = corteDoMes() ? 1 : 0, larga = celulaEstilo(DEP) === 'horario';
-  ws['!cols'] = [{ wch: 22 }, { wch: 15 }].concat(corte ? [{ wch: 15 }] : [], Array(nDias).fill({ wch: larga ? 8 : 5 }), [{ wch: 6 }, { wch: 7 }], Array(20).fill({ wch: 5 }));
+  ws['!cols'] = [{ wch: 15 }].concat(corte ? [{ wch: 15 }] : [], [{ wch: 22 }], Array(nDias).fill({ wch: larga ? 8 : 5 }), [{ wch: 6 }, { wch: 7 }], Array(20).fill({ wch: 5 }));
   ws['!rows'] = aoa.map((l, r) => (cls[r] && cls[r][0] && (cls[r][0].head || cls[r][0].secao)) ? { hpt: 26 } : {});
   ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }];
   const wb = XLSX.utils.book_new();
