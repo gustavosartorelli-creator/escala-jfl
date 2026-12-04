@@ -348,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v38';
+const VERSAO = 'v39';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1489,16 +1489,25 @@ function portariaHTML(linhas){
 }
 
 // Lê o texto do arquivo da empresa: "Sábado dia 28 de novembro (diurno)", "Equipe (Noturna)", "Nome: posto 06h/18h", "Nome - posto - 20hrs/ 8 hrs"
+// O dia pode vir como "Sábado dia 5 de dezembro", "Sábado 05/12", "SÁBADO - dia 05" ou só "Sábado (diurno)":
+// quando falta mês ou data, o dia é deduzido pelos outros dias do arquivo (ou pelo próximo fim de semana). 04/12/2026: o sábado sumia.
+const DOW_NOME = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
 function lerPortaria(texto){
   const linhas = texto.split(/\r?\n/).map(l => l.replace(/[_\t]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
   const hoje = hojeISO(), out = []; let data = null, periodo = 'diurno';
+  const anoDe = mes => { let ano = +hoje.slice(0, 4); if (mes < +hoje.slice(5, 7) - 6) ano++; else if (mes > +hoje.slice(5, 7) + 6) ano--; return ano; };
+  const iso = (a, m, d) => `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   for (const l of linhas) {
     const n = semAcento(l);
     const m = n.match(/(\d{1,2})\s*(?:de\s+)?(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)/);
-    if (m && /(sabado|domingo|segunda|terca|quarta|quinta|sexta|feriado|dia)/.test(n)) {
-      const mes = MESES_NUM[m[2]]; let ano = +hoje.slice(0, 4);
-      if (mes < +hoje.slice(5, 7) - 6) ano++; else if (mes > +hoje.slice(5, 7) + 6) ano--;
-      data = `${ano}-${String(mes).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}`;
+    const wd = n.match(/^\W*(sabado|domingo|segunda|terca|quarta|quinta|sexta|feriado)\b/);
+    if ((m && /(sabado|domingo|segunda|terca|quarta|quinta|sexta|feriado|dia)/.test(n)) || (wd && n.length <= 70 && !/\d{1,2}\s*h/.test(n))) {
+      const sem = wd && wd[1] in DOW_NOME ? DOW_NOME[wd[1]] : null;
+      let x;
+      if (m) { const mes = MESES_NUM[m[2]]; data = iso(anoDe(mes), mes, +m[1]); }
+      else if ((x = n.match(/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})(?:\s*[\/.\-]\s*(\d{2,4}))?/))) { const mes = +x[2]; data = iso(x[3] ? (x[3].length === 2 ? 2000 + +x[3] : +x[3]) : anoDe(mes), mes, +x[1]); }
+      else if ((x = n.match(/\b(\d{1,2})\b/))) data = { dd: +x[1], dow: sem };
+      else data = { dow: sem };
       periodo = /notur/.test(n) ? 'noturno' : 'diurno';
       continue;
     }
@@ -1512,6 +1521,19 @@ function lerPortaria(texto){
     const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
     if (/^(estacionamento|portaria|vigilan|porteiro|recep)/i.test(semAcento(a)) && !hr) out.push({ data, periodo, nome: '', posto: cap(a), horario: '', obs: b });
     else out.push({ data, periodo, nome: a, posto: cap(posto), horario: hr ? hr[0].trim() : '', obs: '' });
+  }
+  // Resolve os dias sem data completa pelo dia com data mais próximo do arquivo
+  const ref = out.map(o => o.data).find(d => typeof d === 'string');
+  for (const o of out) {
+    if (typeof o.data === 'string') continue;
+    const dd = o.data.dd, sem = o.data.dow;
+    const base = ref || proxSabado(hoje);
+    let achou = null;
+    for (let k = 0; k <= 7 && !achou; k++) for (const s of k ? [-k, k] : [0]) {
+      const c = addDias(base, s);
+      if ((dd == null || +c.slice(8) === dd) && (sem == null || sem === dow(c))) { achou = c; break; }
+    }
+    o.data = achou || base;
   }
   return out;
 }
