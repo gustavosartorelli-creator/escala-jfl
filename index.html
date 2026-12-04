@@ -348,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v40';
+const VERSAO = 'v41';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1071,7 +1071,7 @@ function renderEscala(){
   if (st === 'enviada' && podeAprovar()) acts.push(`<button class="btn ok" id="bAprovar">Aprovar</button><button class="btn danger" id="bDevolver">Devolver</button>`);
   if (['enviada', 'aprovada'].includes(st) && podeMontar(DEP)) acts.push(`<button class="btn sec" id="bReabrir">Reabrir para editar</button>`);
   h += `<div class="toolbar"><span class="hint grow" id="salvoInfo"></span>${acts.join('')}
-    <button class="btn sec" id="bImagem">Imagem (WhatsApp)</button><button class="btn sec" id="bImprimir">Imprimir / PDF</button><button class="btn sec" id="bExcel">Excel</button></div>
+    <button class="btn sec" id="bImagem">Imagem (WhatsApp)</button><button class="btn sec" id="bImprimir">Imprimir / PDF</button><button class="btn sec" id="bExcel">Excel</button><button class="btn sec" id="bRotina" title="Planilha no formato do botão &quot;Importar planilha&quot; da aba Escala do JFL Rotina">Excel p/ JFL Rotina</button></div>
     <div class="toolbar" style="margin-top:6px;padding-top:8px;border-top:1px dashed var(--line,#ccc)"><span class="hint grow">Para a equipe, use os botões acima (grade e legenda). Uso interno, com a contagem de folgas e assinaturas:</span><button class="btn sec" id="bCompleta">Imprimir escala completa</button></div>`;
 
   // Paleta: horário da pessoa, outros horários (escritos como na planilha) e os códigos da equipe
@@ -1139,7 +1139,7 @@ function ligarEscala(){
   on('mPrev', () => irMes(-1)); on('mNext', () => irMes(1));
   document.querySelectorAll('.navmini [data-ir]').forEach(b => b.onclick = () => irMes(+b.dataset.ir));
   on('bEnviar', enviar); on('bAprovar', () => acao('aprovar')); on('bDevolver', devolver); on('bReabrir', reabrir);
-  on('bImprimir', () => imprimir(montarImpressao)); on('bCompleta', () => imprimir(montarExport)); on('bImagem', () => imagem(() => montarImpressao(false))); on('bExcel', baixarExcel); on('bRepetir', repetirSemana); on('bLimpar', limpar);
+  on('bImprimir', () => imprimir(montarImpressao)); on('bCompleta', () => imprimir(montarExport)); on('bImagem', () => imagem(() => montarImpressao(false))); on('bExcel', baixarExcel); on('bRotina', baixarParaRotina); on('bRepetir', repetirSemana); on('bLimpar', limpar);
   const pal = $('#paleta');
   if (pal) pal.onclick = e => { const b = e.target.closest('.pc'); if (!b) return; PINCEL = b.dataset.k; store.set('pincel', PINCEL); pal.querySelectorAll('.pc').forEach(x => x.classList.toggle('on', x === b)); };
   const g = $('#grade');
@@ -1380,6 +1380,38 @@ async function imprimir(montar = montarExport){
 /* Excel: a mesma grade da tela (seções, HORÁRIO, dias, códigos, totais), com as cores da planilha. Usa xlsx-js-style (SheetJS com estilos). */
 const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
 function carregarXlsx(){ return new Promise((ok, err) => { if (window.XLSX) return ok(); const s = document.createElement('script'); s.src = XLSX_URL; s.onload = ok; s.onerror = () => err(new Error('Sem conexão para gerar o Excel')); document.head.appendChild(s); }); }
+/* Excel para o JFL Rotina (Gustavo, 04/12/2026): o "Importar planilha" da aba Escala de lá lê os nomes numa coluna e os dias
+   do mês (1 a 31) no cabeçalho, um mês e um departamento por vez. Cada dia trabalhado vai com o horário escrito (07:00–16:24);
+   folgas e ausências com os códigos que ele reconhece (X, FC, FP, XX, BH, FE, AT, AF, Falta). NA fica em branco.
+   Se o período cruzar dois meses (16 → 15), sai uma aba por mês: importar cada uma no mês dela. */
+async function baixarParaRotina(){
+  await salvarAgora();
+  try { await carregarXlsx(); } catch (e) { toast(e.message, true); return; }
+  V = validar();
+  const funcs = V.funcs.filter(f => f.ativo || Object.values(GRADE[f.id] || {}).some(Boolean));
+  const celula = (f, d) => {
+    const c = (GRADE[f.id] || {})[d];
+    if (!c || c === 'NA') return '';
+    if (c === 'F') return 'Falta';
+    if (OUTROS[c]) return c;
+    const t = turnoEm(c, d); if (!t) return '';
+    const fds = [0, 6].includes(dow(d)) && t.inicio_fds && t.fim_fds;
+    return `${hhmm(fds ? t.inicio_fds : t.inicio)}–${hhmm(fds ? t.fim_fds : t.fim)}`;
+  };
+  const meses = [...new Set(V.dias.map(d => d.slice(0, 7)))];
+  const wb = XLSX.utils.book_new();
+  for (const m of meses) {
+    const [a, mm] = m.split('-').map(Number), n = new Date(Date.UTC(a, mm, 0)).getUTCDate();
+    const dias = Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
+    const aoa = [['NOME', ...dias.map((_, i) => i + 1)]];
+    for (const f of funcs) aoa.push([f.nome, ...dias.map(d => (d >= V.dias[0] && d <= V.dias[V.dias.length - 1]) ? celula(f, d) : '')]);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 26 }].concat(dias.map(() => ({ wch: 12 })));
+    XLSX.utils.book_append_sheet(wb, ws, `${MESES[mm - 1]} ${a}`.slice(0, 31));
+  }
+  XLSX.writeFile(wb, `jfl-rotina-${PREDIO}-${DEP}-${MES.slice(0, 7)}.xlsx`);
+  toast(meses.length > 1 ? `Arquivo com ${meses.length} abas (uma por mês): importe cada uma no mês dela` : 'Arquivo pronto: no JFL Rotina, Escala → Importar planilha');
+}
 async function baixarExcel(){
   await salvarAgora();
   try { await carregarXlsx(); } catch (e) { toast(e.message, true); return; }
