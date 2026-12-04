@@ -348,7 +348,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v39';
+const VERSAO = 'v40';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1499,7 +1499,9 @@ function lerPortaria(texto){
   const iso = (a, m, d) => `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   for (const l of linhas) {
     const n = semAcento(l);
-    const m = n.match(/(\d{1,2})\s*(?:de\s+)?(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)/);
+    // Mês pelas 3 primeiras letras, para aceitar erro de digitação ("Dezenbro", "Janiero")
+    const m0 = n.match(/(\d{1,2})\s*(?:de\s+)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*/);
+    const m = m0 && [m0[0], m0[1], Object.keys(MESES_NUM).find(k => k.startsWith(m0[2]))];
     const wd = n.match(/^\W*(sabado|domingo|segunda|terca|quarta|quinta|sexta|feriado)\b/);
     if ((m && /(sabado|domingo|segunda|terca|quarta|quinta|sexta|feriado|dia)/.test(n)) || (wd && n.length <= 70 && !/\d{1,2}\s*h/.test(n))) {
       const sem = wd && wd[1] in DOW_NOME ? DOW_NOME[wd[1]] : null;
@@ -1513,7 +1515,15 @@ function lerPortaria(texto){
     }
     if (/^equipe\b/.test(n) || /^\(?\s*(diurn|notur)/.test(n)) { periodo = /notur/.test(n) ? 'noturno' : 'diurno'; continue; }
     if (!data) continue;
-    const s = l.match(/^(.*?)\s*(?::|;|\s[-–]\s)\s*(.*)$/);
+    // "Não informado pelo supervisor  Externo 06h/18h" (sem dois-pontos): posto sem nome, com observação
+    const ni = l.match(/^(n[aã]o informad[oa](?: pelo supervisor)?)\s+(.*)$/i);
+    if (ni && !/[:;]/.test(l)) {
+      const hr0 = ni[2].match(/\d{1,2}\s*h(?:rs?)?\s*(?:\d{2})?\s*[\/\-–]\s*\d{1,2}\s*h?(?:rs?)?.*$/i);
+      const p0 = (hr0 ? ni[2].slice(0, hr0.index) : ni[2]).trim();
+      out.push({ data, periodo, nome: '', posto: p0 ? p0.charAt(0).toUpperCase() + p0.slice(1) : '', horario: hr0 ? hr0[0].trim() : '', obs: 'Não informado pelo supervisor' });
+      continue;
+    }
+    const s = l.match(/^(.*?)\s*(?::+|;|\s[-–]\s)\s*:*\s*(.*)$/);
     if (!s) continue;
     const a = s[1].trim(), b = s[2].trim();
     const hr = b.match(/\d{1,2}\s*h(?:rs?)?\s*(?:\d{2})?\s*[\/\-–]\s*\d{1,2}\s*h?(?:rs?)?.*$/i);
