@@ -156,6 +156,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 .kAF{background:var(--caf)!important;color:var(--cafi)} .kX{background:var(--cx)!important;color:var(--cxi)}
 .kFA{background:var(--bad-bg)!important;color:var(--bad)}
 /* Grade no formato da planilha */
+.grade td.c.saiu{background:#111114!important;color:transparent!important;cursor:not-allowed}   /* saiu da equipe: preto até o fim da escala */
 .grade td.c.kF{background:transparent;color:var(--ink)}
 .grade td.c.kF.fds{background:var(--fds2)} .grade td.c.kF.fer{background:var(--fer)}
 .kpad{background:var(--pad)!important;color:var(--padi)}
@@ -348,7 +349,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v41';
+const VERSAO = 'v42';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -666,7 +667,8 @@ function checarTurno(t){
 /* ================= Validação (as regras) ================= */
 function funcionariosDaEscala(){
   const ids = new Set(Object.keys(GRADE).filter(id => Object.values(GRADE[id] || {}).some(Boolean)));
-  return D.funcionarios.filter(f => f.departamento === DEP && (f.ativo || ids.has(f.id)))
+  // Inativo com data de saída: aparece só na escala em que saiu (dias pretos a partir da saída) e some das seguintes
+  return D.funcionarios.filter(f => f.departamento === DEP && (f.ativo || (f.inativo_desde ? f.inativo_desde > MES : ids.has(f.id))))
     .sort((a, b) => (b.ativo - a.ativo) || (a.ordem - b.ordem) || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
@@ -694,6 +696,7 @@ function validar(){
   // Situação de um dia: trab (com horário absoluto), folga, x, vazio (no mês), ? (desconhecido, fora do mês sem dados)
   const info = (f, iso) => {
     let c, lt;
+    if (saiuEm(f, iso)) return { tipo: 'x' };   // depois da saída: como "não se aplica"
     if (iso >= ini && iso <= fim) { c = (GRADE[f.id] || {})[iso] || ''; lt = D.turnos; }
     else if (iso >= antIni && iso < ini && ant) { c = ((ant.grade || {})[f.id] || {})[iso] || ''; lt = antTurnos; }
     else return { tipo: '?' };
@@ -826,7 +829,7 @@ function validar(){
 
   // Departamento fechado no domingo: domingo só pode ser folga (F, FE, AF ou X)
   if (fechaDomingo(DEP)) for (const f of funcs) for (const d of dias.filter(d => dow(d) === 0)) {
-    const c = (GRADE[f.id] || {})[d];
+    const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d];
     if (c && !OUTROS[c]) { const msg = `${ddmm(d)}: ${DEPTOS[DEP]} não funciona aos domingos`; marca(f.id, d, 'b', msg); add('b', f, msg); }
   }
 
@@ -836,7 +839,7 @@ function validar(){
     if (!(+minimo > 0) || !turnosDoDep(DEP).some(t => t.sigla === sigla)) continue;
     const faltas = [];
     for (const d of dias) {
-      const n = funcs.filter(f => (GRADE[f.id] || {})[d] === sigla).length;
+      const n = funcs.filter(f => !saiuEm(f, d) && (GRADE[f.id] || {})[d] === sigla).length;
       if (n < minimo) { faltas.push(`${ddmm(d)} (${n})`); (diaCob[d] = diaCob[d] || []).push(`${sigla}: ${n} de ${minimo}`); }
     }
     if (faltas.length) add('a', null, `Turno ${sigla} abaixo do mínimo de ${minimo} pessoa${minimo > 1 ? 's' : ''} em ${faltas.length} dia${faltas.length > 1 ? 's' : ''}: ${faltas.slice(0, 8).join(', ')}${faltas.length > 8 ? '…' : ''}`);
@@ -862,7 +865,7 @@ function validar(){
   // Recepção: todo dia precisa ter alguém de manhã e alguém à tarde (Gustavo, 30/11/2026) — bloqueia
   if (DEP === 'recepcao') {
     for (const [i, nomeP] of [[0, 'manhã'], [2, 'tarde']]) {
-      const sem = dias.filter(d => !funcs.some(f => { const c = (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && periodoDe(t, d) === i; }));
+      const sem = dias.filter(d => !funcs.some(f => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && periodoDe(t, d) === i; }));
       if (!sem.length) continue;
       sem.forEach(d => (diaCob[d] = diaCob[d] || []).push(`ninguém de ${nomeP}`));
       add('b', null, `Ninguém de ${nomeP} na recepção em ${periodos(sem)}`);
@@ -925,7 +928,10 @@ function horariosPessoa(f, corte){
   });
 }
 // O que aparece numa célula
+// Saiu da equipe (inativo) naquele dia ou antes: o dia fica preto e não conta para nada
+const saiuEm = (f, iso) => !f.ativo && !!f.inativo_desde && iso >= f.inativo_desde;
 function celInfo(f, d, hor, corte){
+  if (saiuEm(f, d)) return { c: '', txt: '', cls: 'saiu', saiu: true };
   const c = (GRADE[f.id] || {})[d] || '';
   if (!c) return { c, txt: '', cls: 'vazio' };
   if (OUTROS[c]) return { c, txt: c, cls: OUTROS[c].cls };
@@ -1005,14 +1011,14 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
     for (const f of s.fs) {
       const hor = horariosPessoa(f, corte), t = V.totais[f.id];
       const avisoSexo = marcas && !f.sem_regras && !f.sexo ?' <span class="sx falta" title="Informe na aba Equipe se é mulher ou homem">sexo?</span>' : '';
-      h += `<tr><td class="hor">${esc(hor[0] || '—')}</td>${corte ? `<td class="hor">${esc(hor[1] || '—')}</td>` : ''}<th class="nome" title="${esc(`${f.cargo || ''} · ${hm(t.min)} no mês${f.sem_regras ? ' · não CLT' : ''}`)}">${esc(f.nome)}${f.ativo ? '' : ' <span class="tagx">inativo</span>'}${avisoSexo}</th>`;
+      h += `<tr><td class="hor">${esc(hor[0] || '—')}</td>${corte ? `<td class="hor">${esc(hor[1] || '—')}</td>` : ''}<th class="nome" title="${esc(`${f.cargo || ''} · ${hm(t.min)} no mês${f.sem_regras ? ' · não CLT' : ''}`)}">${esc(f.nome)}${f.ativo ? '' : ` <span class="tagx">${f.inativo_desde ? 'saiu ' + ddmm(f.inativo_desde) : 'inativo'}</span>`}${avisoSexo}</th>`;
       const cont = {}; let trab = 0, xFeriado = 0, ferTrab = 0;
       for (const d of dias) {
         const w = dow(d), m = marcas && V.cel[f.id + '|' + d], ci = celInfo(f, d, hor, corte);
         if (ci.c && !OUTROS[ci.c]) trab++; else if (ci.c) cont[ci.c] = (cont[ci.c] || 0) + 1;
         if (ci.c === 'X' && FERIADOS[d]) xFeriado++;
         if (ci.c && !OUTROS[ci.c] && FERIADOS[d]) ferTrab++;   // feriado trabalhado   // X no feriado é o descanso do feriado, não folga regular
-        h += `<td class="c ${ed ? '' : 'ro'} ${ci.cls} ${[0, 6].includes(w) ? 'fds' : ''} ${FERIADOS[d] ? 'fer' : ''} ${w === 0 ? 'seg' : ''} ${m ? m.n : ''}" data-f="${f.id}" data-d="${d}" title="${esc(SEM_NOME[w] + ' ' + ddmm(d) + (ci.c && !OUTROS[ci.c] && turnoEm(ci.c, d) ? ' · ' + horaLonga(turnoEm(ci.c, d), d) : ci.c ? ' · ' + OUTROS[ci.c].nome : '') + (m ? '\n' + m.msgs.join('\n') : ''))}">${esc(ci.txt)}</td>`;
+        h += `<td class="c ${ed ? '' : 'ro'} ${ci.cls} ${[0, 6].includes(w) ? 'fds' : ''} ${FERIADOS[d] ? 'fer' : ''} ${w === 0 ? 'seg' : ''} ${m ? m.n : ''}" ${ci.saiu ? '' : `data-f="${f.id}"`} data-d="${d}" title="${esc(SEM_NOME[w] + ' ' + ddmm(d) + (ci.saiu ? ` · saiu da equipe em ${ddmm(f.inativo_desde)}` : '') + (ci.c && !OUTROS[ci.c] && turnoEm(ci.c, d) ? ' · ' + horaLonga(turnoEm(ci.c, d), d) : ci.c ? ' · ' + OUTROS[ci.c].nome : '') + (m ? '\n' + m.msgs.join('\n') : ''))}">${esc(ci.txt)}</td>`;
       }
       // Folgas do mês (X, FC, FP, XX, BH) contra as previstas; quem teve férias, atestado, falta ou admissão no mês fica sem cor
       const folgas = CODIGOS_FOLGA.reduce((a, k) => a + (cont[k] || 0), 0) - xFeriado;
@@ -1028,7 +1034,7 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   h += `</tbody><tfoot>`;
   for (const [rot, i] of linhas) {
     h += `<tr><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${rot}</th>${dias.map(d => {
-      const n = funcs.filter(f => { const c = (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
+      const n = funcs.filter(f => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
       const fechado = dow(d) === 0 && fechaDomingo(DEP);
       return `<td class="${n || fechado || i >= 0 ? '' : 'zero'} ${[0, 6].includes(dow(d)) ? 'fds' : ''}">${n}</td>`;
     }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
@@ -1390,7 +1396,7 @@ async function baixarParaRotina(){
   V = validar();
   const funcs = V.funcs.filter(f => f.ativo || Object.values(GRADE[f.id] || {}).some(Boolean));
   const celula = (f, d) => {
-    const c = (GRADE[f.id] || {})[d];
+    const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d];
     if (!c || c === 'NA') return '';
     if (c === 'F') return 'Falta';
     if (OUTROS[c]) return c;
@@ -1433,13 +1439,13 @@ async function baixarExcel(){
   }
   aoa.push([]); aoa.push([`Legenda: ${celulaEstilo(DEP) === 'vazio' ? 'em branco = trabalha no horário da pessoa' : 'verde-claro = horário da pessoa'} · ${Object.entries(OUTROS).filter(([k]) => k !== 'NA').map(([k, o]) => `${k} = ${o.nome.toLowerCase()}`).join(' · ')}`]);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  const COR = { kpad: 'E3F1DA', kFE: 'DDF0F4', kAF: 'FBE9D9', kFA: 'FBE4E1', fer: 'FCE3CF', fds: 'E6ECF2', fok: 'E4F0DE', fmenos: 'FFF5CC' };
+  const COR = { saiu: '111114', kpad: 'E3F1DA', kFE: 'DDF0F4', kAF: 'FBE9D9', kFA: 'FBE4E1', fer: 'FCE3CF', fds: 'E6ECF2', fok: 'E4F0DE', fmenos: 'FFF5CC' };
   const borda = { style: 'thin', color: { rgb: 'BBBBBB' } };
   aoa.forEach((linha, r) => linha.forEach((v, c) => {
     const ref = XLSX.utils.encode_cell({ r, c }); if (!ws[ref]) return;
     const k = (cls[r] || [])[c];
     if (!k) { ws[ref].s = { font: { bold: r === 0, sz: r === 0 ? 14 : 11, color: { rgb: r === 1 && st !== 'aprovada' ? 'B3261E' : '111111' } } }; return; }
-    const cor = ['kpad', 'kFE', 'kAF', 'kFA', 'fok', 'fmenos', 'fer', 'fds'].map(x => k.c.includes(x) && COR[x]).find(Boolean)
+    const cor = ['saiu', 'kpad', 'kFE', 'kAF', 'kFA', 'fok', 'fmenos', 'fer', 'fds'].map(x => k.c.includes(x) && COR[x]).find(Boolean)
       || (k.secao ? 'F6ECE7' : k.head || k.foot ? 'F4F1EC' : null);
     ws[ref].s = {
       alignment: { horizontal: k.c.includes('nome') ? 'left' : 'center', vertical: 'center', wrapText: true },
@@ -1656,12 +1662,16 @@ function editarFunc(f){
     <label class="fld">Horário da pessoa<select id="fTurno"><option value="">—</option>${turnosDoDep(f.departamento || DEP, '0000-01-01', '9999-12-31').map(t => `<option value="${t.sigla}" ${t.sigla === f.turno_padrao ? 'selected' : ''}>${esc(textoSigla(t.sigla, f.departamento || DEP, '0000-01-01', '9999-12-31'))} · ${esc(t.nome)}</option>`).join('')}</select></label></div>
     <label class="fld">Seção na escala<input id="fSecao" list="lSecoes" value="${esc(f.secao || '')}" placeholder="Ex.: CAMAREIRA, EQUIPE ASG, MANUTENCISTA"><datalist id="lSecoes">${[...new Set(SECOES.concat(D.funcionarios.map(x => x.secao).filter(Boolean)))].map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
     <label class="chk"><input type="checkbox" id="fSemRegras" ${f.sem_regras ? 'checked' : ''}> Cooperada / não CLT (fica fora das regras de horas, folgas e domingos)</label>
-    ${f.id ? `<label class="chk"><input type="checkbox" id="fAtivo" ${f.ativo ? 'checked' : ''}> Ativo (desmarque quando sair da equipe)</label>` : ''}
+    ${f.id ? `<label class="chk"><input type="checkbox" id="fAtivo" ${f.ativo ? 'checked' : ''}> Ativo (desmarque quando sair da equipe)</label>
+    <label class="fld" id="fSaiuL" ${f.ativo ? 'hidden' : ''}>Saiu da equipe em (a partir deste dia a escala fica preta, e ela não aparece nas próximas)<input type="date" id="fSaiu" value="${esc(f.inativo_desde || hojeISO())}"></label>` : ''}
     <div class="acts"><button class="btn" id="ok">Salvar</button></div>`);
+  const cbA = ov.querySelector('#fAtivo'); if (cbA) cbA.onchange = () => { ov.querySelector('#fSaiuL').hidden = cbA.checked; };
   ov.querySelector('#ok').onclick = async () => {
     const p = { id: f.id || null, nome: ov.querySelector('#fNome').value, cargo: ov.querySelector('#fCargo').value, sexo: ov.querySelector('#fSexo').value,
       departamento: ov.querySelector('#fDep').value, turno_padrao: ov.querySelector('#fTurno').value, ativo: f.id ? ov.querySelector('#fAtivo').checked : true,
-      sem_regras: ov.querySelector('#fSemRegras').checked, secao: ov.querySelector('#fSecao').value };
+      sem_regras: ov.querySelector('#fSemRegras').checked, secao: ov.querySelector('#fSecao').value,
+      inativo_desde: f.id && !ov.querySelector('#fAtivo').checked ? ov.querySelector('#fSaiu').value : null };
+    if (p.id && !p.ativo && !p.inativo_desde) { toast('Informe a data em que saiu da equipe', true); return; }
     if (!p.nome.trim()) { toast('Informe o nome', true); return; }
     try { await rpc('esc_funcionario_salvar', { p_pin: S.pin, p_predio: PREDIO, p }); ov.remove(); toast('Salvo'); await recarregarDados(); }
     catch (e) { toast(e.message, true); }
