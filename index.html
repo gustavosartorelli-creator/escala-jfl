@@ -349,7 +349,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v42';
+const VERSAO = 'v43';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -547,6 +547,7 @@ function start(){
   const u = S.user;
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#versao').textContent = VERSAO;
+  carregarAlertas();
   $('#hdNome').textContent = u.titulo ? `${u.nome} · ${u.titulo}` : u.nome + (u.departamento ? ' · ' + DEPTOS[u.departamento] : '');
   const predios = u.predios || [];
   PREDIO = predios.some(p => p.id === store.get('predio')) ? store.get('predio') : (u.predio || (predios[0] && predios[0].id));
@@ -1044,9 +1045,37 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
 
 /* ================= Aba Escala ================= */
 const statusDe = dep => { const e = (D.escalas || []).find(e => e.departamento === dep); return e ? e.status : 'nova'; };
+// Editável a qualquer momento, mesmo enviada ou aprovada (Gustavo, 16/12/2026). Mudança em escala aprovada fica registrada
+// (esc_alteracoes), aparece no fim da escala e vira alerta para o administrador.
 function editavel(){
-  const st = E.escala ? E.escala.status : 'nova';
-  return podeMontar(DEP) && ['nova', 'rascunho', 'devolvida'].includes(st);
+  return podeMontar(DEP);
+}
+let ALERTAS = [];
+async function carregarAlertas(){
+  if (!S.user || papel() !== 'admin') { ALERTAS = []; return; }
+  try {
+    const n = (await rpc('esc_alertas', { p_pin: S.pin })) || [];
+    const mudou = n.length !== ALERTAS.length || (n[0] && ALERTAS[0] && n[0].id !== ALERTAS[0].id);
+    ALERTAS = n;
+    if (mudou && ABA === 'escala' && E && !sujo && !salvando) render();
+  } catch (e) { /* sem conexão */ }
+}
+setInterval(carregarAlertas, 60000);
+// Código da célula como a equipe lê: horário escrito para turnos, o próprio código para folgas e ausências
+function codTexto(c, dia){
+  if (!c) return '<i>vazio</i>';
+  if (OUTROS[c]) return esc(c);
+  const t = turnoEm(c, String(dia).slice(0, 10));
+  return esc(t ? horaCurta(t, String(dia).slice(0, 10)) : c);
+}
+function alertasHTML(){
+  if (!ALERTAS.length) return '';
+  const nomeP = p => ((S.user.predios || []).find(x => x.id === p) || {}).nome || p;
+  const val = (v, a) => a.predio === PREDIO ? codTexto(v, a.dia) : (v ? esc(v) : '<i>vazio</i>');
+  return `<div class="box warn alertas"><h4>Alterações em escalas aprovadas (${ALERTAS.length})</h4>
+    <ul>${ALERTAS.slice(0, 30).map(a => `<li><b>${esc(nomeP(a.predio))} · ${esc(DEPTOS[a.departamento] || a.departamento)} · ${esc(nomePer(a.mes))}</b>: ${esc(a.por || '')} mudou ${esc(a.funcionario || '')} em ${ddmm(a.dia)} de ${val(a.antes, a)} para ${val(a.depois, a)} <small class="hint">${quando(a.em)}</small></li>`).join('')}</ul>
+    ${ALERTAS.length > 30 ? `<div class="hint">E mais ${ALERTAS.length - 30}.</div>` : ''}
+    <div class="acts" style="justify-content:flex-start"><button class="btn sec" id="bAlertasVisto">Marcar como visto</button></div></div>`;
 }
 
 function renderEscala(){
@@ -1068,14 +1097,14 @@ function renderEscala(){
   if (st === 'nova') info = podeMontar(DEP) ? 'Escala ainda não iniciada. Escolha um código na paleta e toque nos dias.' : 'O líder ainda não começou esta escala.';
   else if (st === 'rascunho') info = `Rascunho${es.salvo_por ? `, salvo por ${esc(es.salvo_por)} em ${quando(es.salvo_em)}` : ''}.`;
   else if (st === 'enviada') info = `Enviada por ${esc(es.enviada_por)} em ${quando(es.enviada_em)}. ${podeAprovar() ? 'Confira e aprove ou devolva.' : 'Aguardando o Gerente Geral.'}`;
-  else if (st === 'aprovada') info = `Aprovada por ${esc(es.aprovada_por)} em ${quando(es.aprovada_em)}. Para mudar, reabra (volta para aprovação).`;
+  else if (st === 'aprovada') info = `Aprovada por ${esc(es.aprovada_por)} em ${quando(es.aprovada_em)}.${podeMontar(DEP) ? ' Ainda dá para ajustar: cada mudança fica registrada no fim da página e o administrador é avisado.' : ''}`;
   else if (st === 'devolvida') info = `Devolvida pelo Gerente Geral: <b>${esc(es.motivo || '')}</b>`;
+  h += alertasHTML();
   h += `<div class="aviso ${st === 'aprovada' ? 'ok' : st === 'devolvida' ? 'bad' : st === 'enviada' ? 'warn' : ''}">${info}</div>`;
 
   const acts = [];
-  if (ed && V.funcs.length) acts.push(`<button class="btn" id="bEnviar" ${V.bloqueios ? 'disabled title="Corrija os bloqueios primeiro"' : ''}>Enviar para aprovação</button>`);
+  if (ed && ['nova', 'rascunho', 'devolvida'].includes(st) && V.funcs.length) acts.push(`<button class="btn" id="bEnviar" ${V.bloqueios ? 'disabled title="Corrija os bloqueios primeiro"' : ''}>Enviar para aprovação</button>`);
   if (st === 'enviada' && podeAprovar()) acts.push(`<button class="btn ok" id="bAprovar">Aprovar</button><button class="btn danger" id="bDevolver">Devolver</button>`);
-  if (['enviada', 'aprovada'].includes(st) && podeMontar(DEP)) acts.push(`<button class="btn sec" id="bReabrir">Reabrir para editar</button>`);
   h += `<div class="toolbar"><span class="hint grow" id="salvoInfo"></span>${acts.join('')}
     <button class="btn sec" id="bImagem">Imagem (WhatsApp)</button><button class="btn sec" id="bImprimir">Imprimir / PDF</button><button class="btn sec" id="bExcel">Excel</button><button class="btn sec" id="bRotina" title="Planilha no formato do botão &quot;Importar planilha&quot; da aba Escala do JFL Rotina">Excel p/ JFL Rotina</button></div>
     <div class="toolbar" style="margin-top:6px;padding-top:8px;border-top:1px dashed var(--line,#ccc)"><span class="hint grow">Para a equipe, use os botões acima (grade e legenda). Uso interno, com a contagem de folgas e assinaturas:</span><button class="btn sec" id="bCompleta">Imprimir escala completa</button></div>`;
@@ -1130,8 +1159,13 @@ function renderEscala(){
     ${al.length ? `<div class="box warn"><h4>Alertas (${al.length}) · conferir</h4><ul>${al.map(li).join('')}</ul></div>`
                 : `<div class="box"><h4>Alertas</h4><div class="hint">Nenhum.</div></div>`}
   </div>`;
+  // Alterações depois da aprovação (célula a célula)
+  const alt = E.alteracoes || [];
+  h += `<div class="sec-t">Alterações depois da aprovação <span class="grow hint">${alt.length ? alt.length + ' registro' + (alt.length > 1 ? 's' : '') : ''}</span></div>`;
+  h += alt.length ? `<div class="tbl">${alt.map(a => `<div class="li ro"><div class="t">${esc(a.por || '')} mudou <b>${esc(a.funcionario || '')}</b> em ${ddmm(a.dia)}: ${codTexto(a.antes, a.dia)} → ${codTexto(a.depois, a.dia)}</div><small class="hint">${quando(a.em)}</small></div>`).join('')}</div>`
+    : `<div class="hint" style="margin:4px 0 12px">Nenhuma alteração depois da aprovação.</div>`;
   if (E.historico && E.historico.length) {
-    const nomes = { enviar: 'enviou', aprovar: 'aprovou', devolver: 'devolveu', reabrir: 'reabriu' };
+    const nomes ={ enviar: 'enviou', aprovar: 'aprovou', devolver: 'devolveu', reabrir: 'reabriu' };
     h += `<div class="sec-t">Histórico</div><div class="tbl">${E.historico.map(x => `<div class="li ro"><div class="t">${esc(x.por)} ${nomes[x.acao] || x.acao}${x.motivo ? `: ${esc(x.motivo)}` : ''}</div><small class="hint">${quando(x.em)}</small></div>`).join('')}</div>`;
   }
   $('#conteudo').innerHTML = h;
@@ -1143,6 +1177,10 @@ function ligarEscala(){
   document.querySelectorAll('.dep').forEach(b => b.onclick = () => b.dataset.dep !== DEP && trocarDep(b.dataset.dep));
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('mPrev', () => irMes(-1)); on('mNext', () => irMes(1));
+  on('bAlertasVisto', async () => {
+    try { await rpc('esc_alertas_visto', { p_pin: S.pin, p_ids: ALERTAS.map(a => a.id) }); ALERTAS = []; rerender(); toast('Alertas marcados como vistos'); }
+    catch (e) { toast(e.message, true); }
+  });
   document.querySelectorAll('.navmini [data-ir]').forEach(b => b.onclick = () => irMes(+b.dataset.ir));
   on('bEnviar', enviar); on('bAprovar', () => acao('aprovar')); on('bDevolver', devolver); on('bReabrir', reabrir);
   on('bImprimir', () => imprimir(montarImpressao)); on('bCompleta', () => imprimir(montarExport)); on('bImagem', () => imagem(() => montarImpressao(false))); on('bExcel', baixarExcel); on('bRotina', baixarParaRotina); on('bRepetir', repetirSemana); on('bLimpar', limpar);
@@ -1234,6 +1272,9 @@ async function salvarAgora(){
       E.escala.grade = r.grade;
       if (ABA === 'escala' && Object.keys(diferenca(GRADE, enviado)).length + Object.keys(diferenca(r.grade, enviado)).length) rerender();
       mostrarSalvo();
+      // Escala aprovada: atualiza o registro de alterações no fim da página (e o alerta, se for o administrador)
+      if (r.status === 'aprovada') rpc('esc_escala', { p_pin: S.pin, p_predio: PREDIO, p_dep: dep, p_mes: mes })
+        .then(x => { if (dep === DEP && mes === MES && x) { E.alteracoes = x.alteracoes || []; if (ABA === 'escala' && !sujo && !salvando) rerender(); } carregarAlertas(); }).catch(() => {});
     })
     .catch(e => { sujo = true; toast('Não salvou: ' + e.message, true); mostrarSalvo(); })
     .finally(() => { salvando = null; });
