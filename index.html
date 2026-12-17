@@ -209,6 +209,8 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 .grade tr.cont td,.grade tr.cont th{background:var(--card-2);font-size:11px;font-weight:600;color:var(--muted);height:20px}
 .grade tr.cont.prim td,.grade tr.cont.prim th{border-top:1px solid var(--muted)}
 .grade tr.cont .nome{background:var(--card-2);text-align:right}
+.grade tr.cont td.falta{background:var(--bad)!important;color:#fff!important}
+#exportar .grade tr.cont td.falta{background:#d33!important;color:#fff!important}
 #exportar .grade tr.cont td,#exportar .grade tr.cont th{background:#f4f4f4}
 .pc.on{border-color:var(--ink)!important}
 .pc.apagar{background:var(--card);color:var(--muted);border:2px dashed var(--line)}
@@ -353,7 +355,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v46';
+const VERSAO = 'v47';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -882,7 +884,9 @@ function validar(){
     const asg = funcs.filter(f => /\bASG\b/i.test(f.secao || '') || /\bASG\b/i.test(f.cargo || ''));
     if (asg.length) for (const [i, nomeP] of [[0, 'manhã'], [2, 'tarde']]) {
       const sem = dias.filter(d => !asg.some(f => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && periodoDe(t, d) === i; }));
-      if (sem.length) add('a', null, `Nenhum ASG de ${nomeP} em ${periodos(sem)}`);
+      if (!sem.length) continue;
+      sem.forEach(d => (diaCob[d] = diaCob[d] || []).push(`nenhum ASG de ${nomeP}`));
+      add('a', null, `Nenhum ASG de ${nomeP} em ${periodos(sem)}`);
     }
   }
 
@@ -1005,7 +1009,7 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   let h = `<table class="grade ${larg}" id="grade"><thead><tr><th class="hor">HORÁRIO</th>${corte ? `<th class="hor">APÓS ${ddmm(corte)}</th>` : ''}<th class="nome">EQUIPE</th>`;
   for (const d of dias) {
     const w = dow(d), cov = V.diaCob[d], fer = FERIADOS[d];
-    const tit = [fer ? 'Feriado: ' + fer : '', cov ? 'Abaixo do mínimo: ' + cov.join(', ') : ''].filter(Boolean).join('\n');
+    const tit = [fer ? 'Feriado: ' + fer : '', cov ? 'Atenção: ' + cov.join(', ') : ''].filter(Boolean).join('\n');
     h += `<th class="dia ${[0, 6].includes(w) ? 'fds' : ''} ${w === 0 ? 'seg' : ''} ${fer ? 'fer' : ''} ${cov ? 'cov' : ''}" ${tit ? `title="${esc(tit)}"` : ''}>${SEM_PLAN[w]}<b>${+d.slice(8)}</b></th>`;
   }
   const prev = folgasPrevistas();
@@ -1017,9 +1021,11 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   secoes.sort((a, b) => (ordemSecao(a.nome) - ordemSecao(b.nome)) || (Math.min(...a.fs.map(f => f.ordem)) - Math.min(...b.fs.map(f => f.ordem))));
   // Contagem por dia (quantos trabalham em cada período), usada embaixo de cada seção (Governança) e no rodapé
   const turnoDia = (f, d) => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d]; return c && !OUTROS[c] && turnoEm(c, d); };
-  const linhaCont = (rot, i, grupo, cls = '') => `<tr class="${cls}"><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${esc(rot)}</th>${dias.map(d => {
+  // exigeCada: período em que zero é falta (ASG manhã/tarde) → quadradinho vermelho
+  const linhaCont = (rot, i, grupo, cls = '', exigeCada = false) => `<tr class="${cls}"><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${esc(rot)}</th>${dias.map(d => {
       const n = grupo.filter(f => { const t = turnoDia(f, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
       const fechado = dow(d) === 0 && fechaDomingo(DEP);
+      if (exigeCada && !n) return `<td class="falta ${[0, 6].includes(dow(d)) ? 'fds' : ''}" title="${esc(`${ddmm(d)}: ninguém de ${rot.toLowerCase()}`)}">0</td>`;
       return `<td class="${n || fechado || i >= 0 ? '' : 'zero'} ${[0, 6].includes(dow(d)) ? 'fds' : ''}">${n}</td>`;
     }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
   const porSecao = DEP === 'governanca';   // Governança: contagem logo abaixo de cada equipe (Gustavo, 17/12/2026)
@@ -1053,7 +1059,9 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
       // Só os períodos que a equipe usa no mês
       const usa = PERIODOS.map((p, i) => s.fs.some(f => dias.some(d => { const t = turnoDia(f, d); return t && periodoDe(t, d) === i; })));
       let prim = true;
-      PERIODOS.forEach((p, i) => { if (usa[i]) { h += linhaCont(p[0], i, s.fs, 'cont' + (prim ? ' prim' : '')); prim = false; } });
+      // ASG: manhã e tarde sempre aparecem, e dia sem ninguém fica vermelho (alerta, não bloqueia)
+      const ehAsg = /\bASG\b/i.test(s.nome);
+      PERIODOS.forEach((p, i) => { const exige = ehAsg && (i === 0 || i === 2); if (usa[i] || exige) { h += linhaCont(p[0], i, s.fs, 'cont' + (prim ? ' prim' : ''), exige); prim = false; } });
     }
   }
   // Rodapé como o da planilha: quantos por período e no dia (Governança: só o total, os períodos ficam em cada equipe)
