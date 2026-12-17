@@ -353,7 +353,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v45';
+const VERSAO = 'v46';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -874,6 +874,15 @@ function validar(){
       if (!sem.length) continue;
       sem.forEach(d => (diaCob[d] = diaCob[d] || []).push(`ninguém de ${nomeP}`));
       add('b', null, `Ninguém de ${nomeP} na recepção em ${periodos(sem)}`);
+    }
+  }
+
+  // Governança: ASG precisa ter alguém de manhã e alguém à tarde todo dia (Gustavo, 17/12/2026) — só alerta
+  if (DEP === 'governanca') {
+    const asg = funcs.filter(f => /\bASG\b/i.test(f.secao || '') || /\bASG\b/i.test(f.cargo || ''));
+    if (asg.length) for (const [i, nomeP] of [[0, 'manhã'], [2, 'tarde']]) {
+      const sem = dias.filter(d => !asg.some(f => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && periodoDe(t, d) === i; }));
+      if (sem.length) add('a', null, `Nenhum ASG de ${nomeP} em ${periodos(sem)}`);
     }
   }
 
