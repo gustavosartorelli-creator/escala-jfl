@@ -349,7 +349,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v43';
+const VERSAO = 'v44';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1030,12 +1030,25 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
     }
   }
   // Rodapé como o da planilha: quantos por período e no dia
-  const temPer = PERIODOS.map((p, i) => versoesDoDep(DEP, MES, fimPer(MES)).some(t => periodoDe(t, t.desde || MES) === i));
-  const linhas = PERIODOS.map((p, i) => [p[0], i]).filter((_, i) => temPer[i]).concat([['Total no dia', -1]]);
+  const turnoDia = (f, d) => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d]; return c && !OUTROS[c] && turnoEm(c, d); };
+  let linhas;
+  if (DEP === 'governanca') {
+    // Governança: contagem por seção (Camareira, Rouparia, ASG…) e por período, só dos períodos que a seção usa no mês (Gustavo, 17/12/2026)
+    const rotulo = s => { const t = s.replace(/^EQUIPE\s+/i, ''); return t.length <= 4 ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); };
+    linhas = [];
+    for (const s of secoes) {
+      const usa = PERIODOS.map((p, i) => s.fs.some(f => dias.some(d => { const t = turnoDia(f, d); return t && periodoDe(t, d) === i; })));
+      PERIODOS.forEach((p, i) => { if (usa[i]) linhas.push([`${rotulo(s.nome)} · ${p[0]}`, i, s.fs]); });
+    }
+    linhas.push(['Total no dia', -1, funcs]);
+  } else {
+    const temPer = PERIODOS.map((p, i) => versoesDoDep(DEP, MES, fimPer(MES)).some(t => periodoDe(t, t.desde || MES) === i));
+    linhas = PERIODOS.map((p, i) => [p[0], i, funcs]).filter((_, i) => temPer[i]).concat([['Total no dia', -1, funcs]]);
+  }
   h += `</tbody><tfoot>`;
-  for (const [rot, i] of linhas) {
-    h += `<tr><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${rot}</th>${dias.map(d => {
-      const n = funcs.filter(f => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d], t = c && !OUTROS[c] && turnoEm(c, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
+  for (const [rot, i, grupo] of linhas) {
+    h += `<tr><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${esc(rot)}</th>${dias.map(d => {
+      const n = grupo.filter(f => { const t = turnoDia(f, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
       const fechado = dow(d) === 0 && fechaDomingo(DEP);
       return `<td class="${n || fechado || i >= 0 ? '' : 'zero'} ${[0, 6].includes(dow(d)) ? 'fds' : ''}">${n}</td>`;
     }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
