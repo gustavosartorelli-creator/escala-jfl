@@ -206,6 +206,10 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 .grade tfoot tr:first-child td,.grade tfoot tr:first-child th{border-top:2px solid var(--muted)}
 .grade tfoot .nome{z-index:3;background:var(--card-2);font-weight:600}
 .grade tfoot td.zero{color:var(--bad)}
+.grade tr.cont td,.grade tr.cont th{background:var(--card-2);font-size:11px;font-weight:600;color:var(--muted);height:20px}
+.grade tr.cont.prim td,.grade tr.cont.prim th{border-top:1px solid var(--muted)}
+.grade tr.cont .nome{background:var(--card-2);text-align:right}
+#exportar .grade tr.cont td,#exportar .grade tr.cont th{background:#f4f4f4}
 .pc.on{border-color:var(--ink)!important}
 .pc.apagar{background:var(--card);color:var(--muted);border:2px dashed var(--line)}
 
@@ -349,7 +353,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v44';
+const VERSAO = 'v45';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1002,6 +1006,14 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
   const secoes = [];
   for (const f of funcs) { const s = f.secao || (f.cargo || 'EQUIPE').toUpperCase(); let x = secoes.find(x => x.nome === s); if (!x) secoes.push(x = { nome: s, fs: [] }); x.fs.push(f); }
   secoes.sort((a, b) => (ordemSecao(a.nome) - ordemSecao(b.nome)) || (Math.min(...a.fs.map(f => f.ordem)) - Math.min(...b.fs.map(f => f.ordem))));
+  // Contagem por dia (quantos trabalham em cada período), usada embaixo de cada seção (Governança) e no rodapé
+  const turnoDia = (f, d) => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d]; return c && !OUTROS[c] && turnoEm(c, d); };
+  const linhaCont = (rot, i, grupo, cls = '') => `<tr class="${cls}"><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${esc(rot)}</th>${dias.map(d => {
+      const n = grupo.filter(f => { const t = turnoDia(f, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
+      const fechado = dow(d) === 0 && fechaDomingo(DEP);
+      return `<td class="${n || fechado || i >= 0 ? '' : 'zero'} ${[0, 6].includes(dow(d)) ? 'fds' : ''}">${n}</td>`;
+    }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
+  const porSecao = DEP === 'governanca';   // Governança: contagem logo abaixo de cada equipe (Gustavo, 17/12/2026)
   for (const s of secoes) {
     // Linha da seção repete os dias (como a planilha), para não ter de subir até o topo
     const hc = marcas ? ` <span class="hc" title="Headcount: pessoas ativas nesta seção">${s.fs.filter(f => f.ativo).length}</span>` : '';   // só na tela
@@ -1028,31 +1040,22 @@ function tabelaEscala({ ed = false, marcas = false } = {}){
       const tf = fora ? 'Teve férias, atestado, falta ou admissão no mês: o previsto não se aplica' : folgas === prev.total ? 'Bate com o previsto' : folgas < prev.total ? `${prev.total - folgas} a menos que o previsto` : `${folgas - prev.total} a mais que o previsto`;
       h += `<td class="res num">${trab}</td><td class="res num ${cf}" title="${esc(tf)}">${folgas}</td>${usados.map(k => `<td class="res num">${cont[k] || ''}</td>`).join('')}<td class="res num tot-f">${['X', 'FC', 'FP', 'XX', 'BH'].reduce((s, k) => s + (cont[k] || 0), 0)}</td><td class="res num ${ferTrab ? 'fmenos' : ''}" title="${esc(ferTrab ? 'Trabalha em: ' + dias.filter(d => FERIADOS[d] && (GRADE[f.id] || {})[d] && !OUTROS[(GRADE[f.id] || {})[d]]).map(d => ddmm(d) + ' ' + FERIADOS[d]).join(', ') : 'Não trabalha em feriado')}">${ferTrab || ''}</td></tr>`;
     }
-  }
-  // Rodapé como o da planilha: quantos por período e no dia
-  const turnoDia = (f, d) => { const c = saiuEm(f, d) ? '' : (GRADE[f.id] || {})[d]; return c && !OUTROS[c] && turnoEm(c, d); };
-  let linhas;
-  if (DEP === 'governanca') {
-    // Governança: contagem por seção (Camareira, Rouparia, ASG…) e por período, só dos períodos que a seção usa no mês (Gustavo, 17/12/2026)
-    const rotulo = s => { const t = s.replace(/^EQUIPE\s+/i, ''); return t.length <= 4 ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); };
-    linhas = [];
-    for (const s of secoes) {
+    if (porSecao) {
+      // Só os períodos que a equipe usa no mês
       const usa = PERIODOS.map((p, i) => s.fs.some(f => dias.some(d => { const t = turnoDia(f, d); return t && periodoDe(t, d) === i; })));
-      PERIODOS.forEach((p, i) => { if (usa[i]) linhas.push([`${rotulo(s.nome)} · ${p[0]}`, i, s.fs]); });
+      let prim = true;
+      PERIODOS.forEach((p, i) => { if (usa[i]) { h += linhaCont(p[0], i, s.fs, 'cont' + (prim ? ' prim' : '')); prim = false; } });
     }
-    linhas.push(['Total no dia', -1, funcs]);
-  } else {
+  }
+  // Rodapé como o da planilha: quantos por período e no dia (Governança: só o total, os períodos ficam em cada equipe)
+  let linhas;
+  if (porSecao) linhas = [['Total no dia', -1]];
+  else {
     const temPer = PERIODOS.map((p, i) => versoesDoDep(DEP, MES, fimPer(MES)).some(t => periodoDe(t, t.desde || MES) === i));
-    linhas = PERIODOS.map((p, i) => [p[0], i, funcs]).filter((_, i) => temPer[i]).concat([['Total no dia', -1, funcs]]);
+    linhas = PERIODOS.map((p, i) => [p[0], i]).filter((_, i) => temPer[i]).concat([['Total no dia', -1]]);
   }
   h += `</tbody><tfoot>`;
-  for (const [rot, i, grupo] of linhas) {
-    h += `<tr><td class="hor"></td>${corte ? '<td class="hor"></td>' : ''}<th class="nome">${esc(rot)}</th>${dias.map(d => {
-      const n = grupo.filter(f => { const t = turnoDia(f, d); return t && (i < 0 || periodoDe(t, d) === i); }).length;
-      const fechado = dow(d) === 0 && fechaDomingo(DEP);
-      return `<td class="${n || fechado || i >= 0 ? '' : 'zero'} ${[0, 6].includes(dow(d)) ? 'fds' : ''}">${n}</td>`;
-    }).join('')}<td class="res"></td><td class="res"></td>${usados.map(() => '<td class="res"></td>').join('')}<td class="res"></td><td class="res"></td></tr>`;
-  }
+  for (const [rot, i] of linhas) h += linhaCont(rot, i, funcs);
   return h + `</tfoot></table>`;
 }
 
