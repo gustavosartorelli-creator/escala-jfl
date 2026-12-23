@@ -355,7 +355,7 @@ table.grade{border-collapse:separate;border-spacing:0;font-size:13px;user-select
 
 <script>
 /* ================= Config ================= */
-const VERSAO = 'v47';
+const VERSAO = 'v48';
 const SUPABASE_URL = 'https://zzppioqshjiltllfpttg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gESIDVWQtHFMkCDzwP7w2g_17eYXfzK';
 const TZ = 'America/Sao_Paulo';
@@ -1604,8 +1604,18 @@ function portariaHTML(linhas){
 // O dia pode vir como "Sábado dia 5 de dezembro", "Sábado 05/12", "SÁBADO - dia 05" ou só "Sábado (diurno)":
 // quando falta mês ou data, o dia é deduzido pelos outros dias do arquivo (ou pelo próximo fim de semana). 04/12/2026: o sábado sumia.
 const DOW_NOME = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+// 23/12/2026: o Word às vezes gruda o título na linha de cima ("Davi: ... 20h/08hrs Domingo dia 27/12 (diurno)"); separa antes de ler.
+function separarTitulos(texto){
+  const dia = '(?:s[áa]bado|domingo|segunda|ter[çc]a|quarta|quinta|sexta)(?:-feira)?';
+  const per = '\\(\\s*(?:diurn|notur)[a-z]*\\s*\\)';
+  return texto
+    .replace(new RegExp(`([^\\s])[ \\t]*(${dia}\\b[^\\n:;()]{0,40}${per})`, 'gi'), '$1\n$2')
+    .replace(new RegExp(`(\\dh?(?:rs?)?)[ \\t]*(${dia}[ \\t]*[-–,]?[ \\t]*(?:dia[ \\t]*)?\\d{1,2}[ \\t]*(?:\\/|de\\b))`, 'gi'), '$1\n$2')
+    .replace(/([^\s])[ \t]*(equipe[ \t]*\(?[ \t]*(?:diurn|notur))/gi, '$1\n$2')
+    .replace(new RegExp(`^([ \\t]*(?:${dia}|equipe)\\b[^\\n:;()]{0,40}${per})[ \\t]*(?=[^\\s:;][^\\n:;]*[:;])`, 'gim'), '$1\n');
+}
 function lerPortaria(texto){
-  const linhas = texto.split(/\r?\n/).map(l => l.replace(/[_\t]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const linhas = separarTitulos(texto).split(/\r?\n/).map(l => l.replace(/[_\t]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
   const hoje = hojeISO(), out = []; let data = null, periodo = 'diurno';
   const anoDe = mes => { let ano = +hoje.slice(0, 4); if (mes < +hoje.slice(5, 7) - 6) ano++; else if (mes > +hoje.slice(5, 7) + 6) ano--; return ano; };
   const iso = (a, m, d) => `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -1635,11 +1645,15 @@ function lerPortaria(texto){
       out.push({ data, periodo, nome: '', posto: p0 ? p0.charAt(0).toUpperCase() + p0.slice(1) : '', horario: hr0 ? hr0[0].trim() : '', obs: 'Não informado pelo supervisor' });
       continue;
     }
+    // "Estacionamento não informado" (sem dois-pontos)
+    const en = l.match(/^((?:estacionamento|portaria|vigilante|porteiro|recep[çc][ãa]o)[^:;]*?)\s*[-–]?\s*(n[aã]o informad[oa].*)$/i);
+    if (en) { out.push({ data, periodo, nome: '', posto: en[1].charAt(0).toUpperCase() + en[1].slice(1), horario: '', obs: en[2] }); continue; }
     const s = l.match(/^(.*?)\s*(?::+|;|\s[-–]\s)\s*:*\s*(.*)$/);
     if (!s) continue;
     const a = s[1].trim(), b = s[2].trim();
-    const hr = b.match(/\d{1,2}\s*h(?:rs?)?\s*(?:\d{2})?\s*[\/\-–]\s*\d{1,2}\s*h?(?:rs?)?.*$/i);
-    const posto = (hr ? b.slice(0, hr.index) : b).replace(/[\s\-–,]+$/, '').trim();
+    // aceita também "18/06hrs" e "18:h/06hrs"
+    const hr = b.match(/\d{1,2}\s*:?\s*h(?:rs?)?\s*(?:\d{2})?\s*[\/\-–]\s*\d{1,2}\s*h?(?:rs?)?.*$/i) || b.match(/\b\d{1,2}\s*[\/\-–]\s*\d{1,2}\s*h(?:rs?)?\b.*$/i);
+    const posto = (hr ? b.slice(0, hr.index) : b).replace(/[\s\-–,]+$/, '').replace(/\s+d[ae]s$/i, '').trim();
     const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
     if (/^(estacionamento|portaria|vigilan|porteiro|recep)/i.test(semAcento(a)) && !hr) out.push({ data, periodo, nome: '', posto: cap(a), horario: '', obs: b });
     else out.push({ data, periodo, nome: a, posto: cap(posto), horario: hr ? hr[0].trim() : '', obs: '' });
@@ -1658,6 +1672,23 @@ function lerPortaria(texto){
     o.data = achou || base;
   }
   return out;
+}
+// O que parece faltar na escala lida: a empresa manda sempre sábado e domingo, cada um com diurno e noturno
+function faltasPortaria(linhas){
+  const f = [], datas = [...new Set(linhas.map(l => l.data).filter(Boolean))].sort();
+  if (!datas.length) return f;
+  const sab = proxSabado(datas[0]);
+  for (const d of new Set([...datas, sab, addDias(sab, 1)])) {
+    const x = linhas.filter(l => l.data === d);
+    if (!x.length) f.push(`${DIA_NOME(d)}: nenhum lançamento`);
+    else for (const p of ['diurno', 'noturno']) if (!x.some(l => l.periodo === p)) f.push(`${DIA_NOME(d)}: sem equipe do ${p}`);
+  }
+  return f;
+}
+// extractRawText do mammoth descarta as quebras de linha (Shift+Enter) do Word; pelo HTML elas são mantidas
+function textoDoHtml(html){
+  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>|<\/(?:p|h\d|li|tr|td|th)>/gi, '$&\n'), 'text/html');
+  return doc.body.textContent;
 }
 const MAMMOTH_URL = 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
 function carregarMammoth(){ return new Promise((ok, err) => { if (window.mammoth) return ok(); const s = document.createElement('script'); s.src = MAMMOTH_URL; s.onload = ok; s.onerror = () => err(new Error('Sem conexão para ler o Word')); document.head.appendChild(s); }); }
@@ -1681,8 +1712,15 @@ function importarPortaria(){
         <td><input data-k="nome" value="${esc(l.nome)}"></td><td><input data-k="posto" value="${esc(l.posto)}"></td>
         <td><input data-k="horario" value="${esc(l.horario)}" style="width:110px"></td><td><input data-k="obs" value="${esc(l.obs)}"></td>
         <td><button class="btn link" data-del="${i}" title="Tirar">✕</button></td></tr>`).join('')}</table></div>
+      <div id="pFalta"></div>
       <div class="acts"><button class="btn link" id="pMais">+ linha</button><span class="grow"></span><button class="btn" id="pSalvar">Salvar</button></div>`;
-    el.querySelectorAll('[data-k]').forEach(inp => inp.oninput = inp.onchange = () => { linhas[+inp.closest('tr').dataset.i][inp.dataset.k] = inp.value; });
+    const avisar = () => {
+      const f = faltasPortaria(linhas);
+      el.querySelector('#pFalta').innerHTML = f.length ? `<div role="alert" style="margin-top:12px;padding:10px 12px;border:1px solid #d9a400;border-radius:8px;background:#fff6d6;color:#5c4400"><b>Confira antes de salvar.</b> Pode ter faltado algo na leitura:<br>${f.map(esc).join('<br>')}</div>` : '';
+      el.querySelector('#pSalvar').textContent = f.length ? 'Salvar mesmo assim' : 'Salvar';
+    };
+    el.querySelectorAll('[data-k]').forEach(inp => inp.oninput = inp.onchange = () => { linhas[+inp.closest('tr').dataset.i][inp.dataset.k] = inp.value; avisar(); });
+    avisar();
     el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { linhas.splice(+b.dataset.del, 1); desenhar(); });
     el.querySelector('#pMais').onclick = () => { const u = linhas[linhas.length - 1]; linhas.push({ data: u ? u.data : PORT_SAB, periodo: u ? u.periodo : 'diurno', nome: '', posto: '', horario: '', obs: '' }); desenhar(); };
     el.querySelector('#pSalvar').onclick = async () => {
@@ -1698,7 +1736,7 @@ function importarPortaria(){
     let texto = ov.querySelector('#pTxt').value;
     const f = ov.querySelector('#pArq').files[0];
     try {
-      if (f && /\.docx$/i.test(f.name)) { await carregarMammoth(); texto = (await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value + '\n' + texto; }
+      if (f && /\.docx$/i.test(f.name)) { await carregarMammoth(); texto = textoDoHtml((await mammoth.convertToHtml({ arrayBuffer: await f.arrayBuffer() }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) })).value) + '\n' + texto; }
       else if (f) texto = (await f.text()) + '\n' + texto;
     } catch (e) { toast(e.message, true); return; }
     linhas = lerPortaria(texto);
